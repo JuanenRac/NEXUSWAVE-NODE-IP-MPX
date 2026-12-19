@@ -1,0 +1,15 @@
+{
+  "inputs": [
+    "IP audio stream",
+    "Server over HTTP and MQTT"
+  ],
+  "repository": "NEXUSWAVE-NODE-IP-MPX",
+  "modules": [
+    "Source supervision",
+    "Processing",
+    "MPX and RDS"
+  ],
+  "outputs": [
+    "Analog MPX output"
+  ]
+}

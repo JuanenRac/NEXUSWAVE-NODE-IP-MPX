@@ -1,0 +1,8 @@
+menu "NEXUSWAVE IP-MPX"
+    config NEXUSWAVE_NODE_ID
+        string "Node identifier"
+        default "node-1"
+    config NEXUSWAVE_MQTT_URI
+        string "MQTT broker address"
+        default ""
+endmenu
