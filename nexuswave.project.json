@@ -14,6 +14,8 @@
   ],
   "deployment_target": "Candidate: ESP32-P4 board (not decided)",
   "maturity": "scaffolding",
+  "evidence": "none",
+  "hardware_bound": true,
   "family": "Nodes",
   "parent": null,
   "native_version": "0.0.1",
