@@ -2,7 +2,13 @@
 
 ## [Unreleased]
 
-- The project manifest states its level of evidence (`evidence`: `none`, nothing has been shown to work on a bench or in use) and whether the repository depends on hardware (`hardware_bound`: `true`).
+### Added
+
+- A buffer of the received audio that follows the drift between the clock of the source and the clock of the output, tried only in simulation on a PC (`docs/CLOCK_DRIFT.md`).
+
+### Changed
+
+- The project manifest states its level of evidence (`evidence`: `simulator`, the clock drift correction has been tried only in simulation on a PC; nothing has been tried on real hardware) and whether the repository depends on hardware (`hardware_bound`: `true`).
 
 ### Changed
 

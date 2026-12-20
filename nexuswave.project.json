@@ -14,11 +14,11 @@
   ],
   "deployment_target": "Candidate: ESP32-P4 board (not decided)",
   "maturity": "scaffolding",
-  "evidence": "none",
+  "evidence": "simulator",
   "hardware_bound": true,
   "family": "Nodes",
   "parent": null,
   "native_version": "0.0.1",
   "build": "cmake -S tests -B build/tests && cmake --build build/tests && ctest --test-dir build/tests",
-  "notes": "Repository skeleton. Nothing has been tried on real hardware."
+  "notes": "Skeleton with a clock drift buffer tried only in simulation. Nothing has been tried on real hardware."
 }
