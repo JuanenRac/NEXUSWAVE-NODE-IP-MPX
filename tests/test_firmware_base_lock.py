@@ -1,6 +1,6 @@
 """NEXUSWAVE-NODE-IP-MPX - the copy of the firmware base has not been edited by hand.
 
-Copyright (C) 2026 JuanenRac (Electro Hobby 3D). GPL-3.0-or-later.
+Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>. GPL-3.0-or-later.
 """
 import hashlib
 import json

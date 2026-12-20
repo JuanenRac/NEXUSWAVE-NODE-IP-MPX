@@ -1,6 +1,6 @@
 """NEXUSWAVE-NODE-IP-MPX - every panel text exists in the eight languages.
 
-Copyright (C) 2026 JuanenRac (Electro Hobby 3D). GPL-3.0-or-later.
+Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>. GPL-3.0-or-later.
 """
 import json
 import unittest

@@ -1,5 +1,5 @@
 // NEXUSWAVE-NODE-IP-MPX - simulation of a source and an output with clocks of their own, around the stream buffer.
-// Copyright (C) 2026 JuanenRac (Electro Hobby 3D). GPL-3.0-or-later.
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>. GPL-3.0-or-later.
 
 #include <cmath>
 #include <cstdio>

@@ -1,4 +1,4 @@
-# NEXUSWAVE-NODE-IP-MPX defaults. Copyright (C) 2026 JuanenRac (Electro Hobby 3D). GPL-3.0-or-later.
+# NEXUSWAVE-NODE-IP-MPX defaults. Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>. GPL-3.0-or-later.
 # ESP32-P4 is a candidate, not a decision; board options are added when the board is chosen.
 CONFIG_IDF_TARGET="esp32p4"
 CONFIG_PARTITION_TABLE_CUSTOM=y

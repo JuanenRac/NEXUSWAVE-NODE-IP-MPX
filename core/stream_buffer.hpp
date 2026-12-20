@@ -1,6 +1,6 @@
 // NEXUSWAVE-NODE-IP-MPX - buffer of the received audio that absorbs the drift between the clock of the source and the clock of
 // the output.
-// Copyright (C) 2026 JuanenRac (Electro Hobby 3D). GPL-3.0-or-later.
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>. GPL-3.0-or-later.
 
 #pragma once
 
