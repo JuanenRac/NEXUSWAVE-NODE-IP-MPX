@@ -8,6 +8,7 @@
 
 ### Changed
 
+- The banner has the same composition as in the sister ecosystem: the emblem on the left, the name, the group and the technologies.
 - The project manifest states its level of evidence (`evidence`: `simulator`, the clock drift correction has been tried only in simulation on a PC; nothing has been tried on real hardware) and whether the repository depends on hardware (`hardware_bound`: `true`).
 
 ### Changed
