@@ -26,4 +26,6 @@ Evidence level: **simulation on a PC** (`tests/test_stream_buffer.cpp`): packets
 
 Simulated figures (`tests/test_network_input.cpp`): a source 200 ppm fast, 5 ms of jitter and one packet in fifty lost, over 400 s. The correction stays within 20 ppm of the drift over the last 100 s, with no underrun and nothing dropped, and the frames concealed are exactly those that went missing.
 
-Not tried on hardware. The socket is not written: the RTP packets in the tests are synthetic. The adapter is tried against a double of the DSP interface; running it with the real MPX generator is pending.
+`core/audio_chain.hpp` joins the receiver, the input, the buffer, the rate conversion and the MPX generator, and `core/udp_input.hpp` hands it the datagrams of a UDP socket (settings in `config/audio_input.conf`; off by default). `tests/test_audio_chain.cpp` measures the tone and the pilot in the composite, with the packets handed over directly and through a socket on the loopback.
+
+Not tried on hardware. The RTP packets in the tests are synthetic, the firmware does not start the chain yet (bringing up the network and the analog output depends on the board, which is not decided) and RTP carries no authentication.
