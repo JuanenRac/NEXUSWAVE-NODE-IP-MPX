@@ -114,7 +114,8 @@ jobs:
           import hashlib, json, os, shutil
           from pathlib import Path
 
-          builds = sorted(p for p in Path("parts").iterdir() if p.is_dir())
+          # a single artifact is unpacked straight into parts/, several into one folder each
+          builds = sorted(p for p in Path("parts").iterdir() if p.is_dir()) or [Path("parts")]
           wanted = 2 if os.environ["REPRODUCIBLE"] == "true" else 1
           assert len(builds) == wanted, f"expected {wanted} build(s), found {len(builds)}"
 
