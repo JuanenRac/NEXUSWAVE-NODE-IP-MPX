@@ -7,9 +7,24 @@
 
 namespace nexuswave {
 
-// nexuswave/<node>/<channel with slashes>; empty when the node id is not valid.
+inline bool has_forbidden(const std::string& text, bool wildcards) {
+    for (const char character : text) {
+        const unsigned char code = static_cast<unsigned char>(character);
+        if (code < 0x20 || code == 0x7f) {
+            return true;
+        }
+        if (wildcards && (character == '+' || character == '#')) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// nexuswave/<node>/<channel with slashes>; empty when the node id or the channel is not valid
+// (no wildcards in a published topic, no control characters such as a line break or NUL).
 inline std::string topic(const std::string& node_id, const std::string& channel) {
-    if (node_id.empty() || node_id.find_first_of("/+#") != std::string::npos) {
+    if (node_id.empty() || node_id.find('/') != std::string::npos || has_forbidden(node_id, true) ||
+        has_forbidden(channel, true)) {
         return {};
     }
     std::string path = "nexuswave/" + node_id + "/";

@@ -2,7 +2,7 @@
   "source": "NEXUSWAVE-FIRMWARE",
   "version": "0.0.1",
   "files": {
-    "core/base/topic.hpp": "c47465cc8628eb3c761834dad0a64ce8fa5d7f5c8940b67234f6db396e3c6b82",
+    "core/base/topic.hpp": "abdb75a626aef7bdc87ee277b50cb1b03de6fac9040ca95eaa4f9c068b5acfab",
     "core/base/command_guard.hpp": "f50aa322bcc78cf1705b390df970ab58688750f2bd1cb07107025b3cc04856d3",
     "core/base/health.hpp": "b0f89420013f3b528c0bce2e09475a5bd9a567c11dbf5b6d26026659a70336f5"
   }
