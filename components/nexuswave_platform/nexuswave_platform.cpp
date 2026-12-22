@@ -3,15 +3,17 @@
 
 #include "nexuswave_platform.hpp"
 
+#include "board_p4_eth.hpp"
 #include "cJSON.h"
 #include "esp_app_desc.h"
 #include "esp_crt_bundle.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "identity.hpp"
+#include "network.hpp"
 #include "nvs.h"
 #include "nvs_flash.h"
-#include "update_key.hpp"
+#include "services.hpp"
 
 namespace nexuswave::esp {
 namespace {
@@ -145,22 +147,23 @@ bool GithubFetcher::open(const std::string& url, Reader& out) {
     return true;
 }
 
-void start_node(const char* component, const char* board, const Settings& first_settings) {
+const Settings& start_node(const char* component, const Settings& first_settings) {
     // NVS is never erased here: the settings must survive a failed start or a roll back.
     const bool storage = nvs_flash_init() == ESP_OK;
     static NvsStore store;
     static OtaSlots slots;
-    ConfigStore config(store);
+    static ConfigStore config(store);
     const ConfigSource source = config.load();
     bool saved = source != ConfigSource::kDefaults;
     if (source == ConfigSource::kDefaults && storage) saved = config.save(first_settings);
-    const Settings& settings = saved ? config.settings() : first_settings;
+    static const Settings settings = saved ? config.settings() : first_settings;
 
-    const Identity identity{component, esp_app_get_description()->version, board, settings.node_id};
+    const Identity identity{component, esp_app_get_description()->version, board::kBoardId, settings.node_id};
     ESP_LOGI(kTag, "identity %s", identity_json(identity).c_str());
 
-    // The self-test covers starting and the settings only; it grows when the node has a network and a task to check.
-    const bool healthy = storage && saved;
+    // The self-test covers starting, the settings and the Ethernet driver with its PHY. A missing cable is not a failure.
+    const bool network = start_network(settings);
+    const bool healthy = storage && saved && network;
     const std::uint64_t uptime = static_cast<std::uint64_t>(esp_timer_get_time() / 1000);
     const BootAction action = boot_action(slots.pending_confirmation(), healthy ? SelfTest::kPassed : SelfTest::kFailed, uptime);
     if (action == BootAction::kConfirm && !slots.confirm()) ESP_LOGE(kTag, "the new image could not be confirmed");
@@ -169,16 +172,17 @@ void start_node(const char* component, const char* board, const Settings& first_
         esp_ota_mark_app_invalid_rollback_and_reboot();
     }
 
-    Updater updater(slots, {component, board, identity.version}, kUpdatePublicKeyHex);
-    updater.set_policy(policy_of(settings));
+    const UpdatePolicy policy = policy_of(settings);
     Status status;
     status.health = healthy ? Health::kOk : Health::kDegraded;
     status.uptime_ms = uptime;
     status.config_revision = config.revision();
-    status.direct_updates = updater.policy().direct;
-    status.github_updates = updater.policy().github;
+    status.direct_updates = policy.direct;
+    status.github_updates = policy.github;
     status.pending_confirmation = slots.pending_confirmation();
     ESP_LOGI(kTag, "status %s", status_json(status).c_str());
+    start_services(config, settings, identity, status, slots);
+    return settings;
 }
 
 }  // namespace nexuswave::esp

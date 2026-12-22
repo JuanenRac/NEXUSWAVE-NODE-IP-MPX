@@ -1,6 +1,7 @@
-// NEXUSWAVE-NODE-IP-MPX - firmware entry point: the common base; the audio chain is not started on the chip yet.
+// NEXUSWAVE-NODE-IP-MPX - firmware entry point: the common base, then the audio chain with its output off.
 // Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>. GPL-3.0-or-later.
 
+#include "chain_task.hpp"
 #include "contract_version.hpp"
 #include "esp_log.h"
 #include "nexuswave_platform.hpp"
@@ -11,5 +12,6 @@ extern "C" void app_main(void) {
     nexuswave::Settings first;  // used until settings are saved; a value of the build that is not valid is ignored
     first.set("node_id", CONFIG_NEXUSWAVE_NODE_ID);
     first.set("mqtt_uri", CONFIG_NEXUSWAVE_MQTT_URI);
-    nexuswave::esp::start_node("nexuswave-node-ip-mpx", "esp32p4", first);
+    const nexuswave::Settings& settings = nexuswave::esp::start_node("nexuswave-node-ip-mpx", first);
+    nexuswave::start_audio_chain(settings);
 }

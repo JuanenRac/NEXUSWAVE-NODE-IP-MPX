@@ -1,7 +1,7 @@
 // NEXUSWAVE-FIRMWARE - the common base on an ESP32: settings in NVS, the two OTA slots and the GitHub requests.
 // Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>. GPL-3.0-or-later.
 //
-// Not yet run on a board. No network is brought up and no port is opened here: the board is not chosen.
+// Board: Waveshare ESP32-P4-ETH (board_p4_eth.hpp). Not yet run on it.
 
 #pragma once
 
@@ -38,7 +38,7 @@ private:
     bool open_ = false;
 };
 
-// HTTPS with the certificate bundle of ESP-IDF. Needs a network that the board code brings up.
+// HTTPS with the certificate bundle of ESP-IDF, over the network of network.hpp.
 class GithubFetcher : public ReleaseFetcher {
 public:
     ~GithubFetcher() override { close(); }
@@ -52,7 +52,8 @@ private:
     esp_http_client_handle_t client_ = nullptr;
 };
 
-// Loads (or first saves) the settings, logs who the node is and how it is, and keeps or rolls back a new image.
-void start_node(const char* component, const char* board, const Settings& first_settings = Settings{});
+// Loads (or first saves) the settings, starts the network, keeps or rolls back a new image and starts the services.
+// Returns the settings of this start; they stay valid as long as the node runs.
+const Settings& start_node(const char* component, const Settings& first_settings = Settings{});
 
 }  // namespace nexuswave::esp

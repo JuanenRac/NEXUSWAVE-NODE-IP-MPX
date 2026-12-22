@@ -1,0 +1,3 @@
+# NEXUSWAVE-NODE-IP-MPX: added to sdkconfig.defaults for an ESP32-P4 of revision 1.x (esptool says "revision v1.x"). Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>. GPL-3.0-or-later.
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_0=y

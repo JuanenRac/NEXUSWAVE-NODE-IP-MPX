@@ -7,10 +7,13 @@
 ### Added
 
 - The common base of the nodes, copied from NEXUSWAVE-FIRMWARE: settings that are kept, identity and status, signed updates by direct package or from GitHub (both off by default) and rollback, with tests on a simulated node (`docs/NODE_BASICS.md`). Nothing has been tried on hardware.
-- Build workflow that packs the ESP32-P4 image unsigned (candidate chip; no network is brought up and it has not run on a board).
+- Build workflow that packs the ESP32-P4 images unsigned, one per chip revision family (not run on a board).
+- Waveshare ESP32-P4-ETH: Ethernet through its IP101 PHY with DHCP or a fixed address, settings changed on the serial port, a self-test that needs the PHY to answer, and the two ways of updating wired in (both off by default). Steps to write the board in `docs/FLASHING.md`. Not tried on the board.
 - The audio chain is put together (`core/audio_chain.hpp`): the RTP packets go through the input from the network and the buffer that follows the clock drift, then the rate conversion, into the real MPX generator of the locked library copy. One thread may receive while another renders; before the audio arrives, and when the stream stops, the pilot and the RDS stay on air.
 - UDP input of the RTP packets (`core/udp_input.hpp`, plain BSD sockets, never blocking), off by default and bound to the loopback unless another address is set. Its settings and those of the stream are in `config/audio_input.conf`, read by `core/audio_input_config.hpp`.
-- Host tests of the whole chain with synthetic RTP packets, also sent through a real UDP socket on the loopback (`tests/test_audio_chain.cpp`). The firmware does not start the chain yet and nothing has been tried on hardware.
+- Host tests of the whole chain with synthetic RTP packets, also sent through a real UDP socket on the loopback (`tests/test_audio_chain.cpp`). Nothing has been tried on hardware.
+- The firmware starts the chain: the buffer and the MPX generator run on the chip and the composite is thrown away (there is no output of audio or RF). The audio port stays closed until the setting `audio_listen` is `1`, and the log gives the share of real time the computing takes.
+- The copy of NEXUSWAVE-AUDIO-DSP is refreshed (RDS alternative frequencies and clock time).
 
 ## [0.0.2] - First release
 

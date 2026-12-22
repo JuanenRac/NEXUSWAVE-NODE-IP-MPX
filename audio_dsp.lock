@@ -1,6 +1,6 @@
 {
   "source": "NEXUSWAVE-AUDIO-DSP",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "files": {
     "audio_source.hpp": "ca19c1e844b6721dc3d8c1c5ce160a41b98abe6a616f412cd909dfa82514cfe6",
     "chain_status.hpp": "638303054cfc765cbbbfc8d8e0e894c9e0dbd70368aac306b461379baebcdddd",
@@ -15,7 +15,7 @@
     "rate_converter.hpp": "a6cf8186c6e37c40dbec3ba4f2dbce8385c27f599888023ba1c2079ddb9748c2",
     "rds_block.hpp": "3dac84aacf47bab0ed3743704210bcddb0031761f8671eea50bd31fe12d5323a",
     "rds_charset.hpp": "cd15f6bdb806195a84bab559321295bbde933d998c1aa39af6f68739f14f927d",
-    "rds_groups.hpp": "0fd6b6a98018a17f5d52fa9f2ae5755885c284f158573b9e6da4963ee8ff0f3c",
+    "rds_groups.hpp": "cbc19eafc4212a16a293fccb1e9374349519e92525e72cd61286325af3831ae5",
     "rds_modulator.hpp": "abf879cf31bcea6b360f011bd3e076f5e39c927a9377bc9631d8b07c93caeb41"
   }
 }

@@ -31,6 +31,38 @@ inline bool only_of(const std::string& text, const char* extra) {
     return true;
 }
 
+// A dotted IPv4 address: four numbers of 0 to 255, no leading zeros.
+inline bool parse_ipv4(const std::string& text, std::uint32_t& out) {
+    std::uint32_t address = 0;
+    std::uint32_t number = 0;
+    int digits = 0;
+    int parts = 0;
+    for (std::size_t i = 0; i <= text.size(); ++i) {
+        const char c = i < text.size() ? text[i] : '.';
+        if (c >= '0' && c <= '9') {
+            if (digits > 0 && number == 0) return false;
+            number = number * 10 + static_cast<std::uint32_t>(c - '0');
+            if (++digits > 3 || number > 255) return false;
+        } else if (c == '.' && digits > 0 && parts < 4) {
+            address = (address << 8) | number;
+            number = 0;
+            digits = 0;
+            ++parts;
+        } else {
+            return false;
+        }
+    }
+    if (parts != 4) return false;
+    out = address;
+    return true;
+}
+
+// One bits first, then zeros; neither all zeros nor all ones.
+inline bool is_netmask(std::uint32_t mask) {
+    const std::uint32_t host = ~mask;
+    return mask != 0 && host != 0 && (host & (host + 1U)) == 0;
+}
+
 // The settings and their defaults. Updates are off until somebody switches them on.
 struct Settings {
     std::string node_id = "node-1";
@@ -38,6 +70,11 @@ struct Settings {
     std::string update_direct = "0";
     std::string update_github = "0";
     std::string github_owner = "JuanenRac";
+    std::string ip_address;  // empty: the address is asked for by DHCP
+    std::string ip_netmask;
+    std::string ip_gateway;
+    std::string ip_dns;      // empty: the gateway
+    std::string audio_listen = "0";  // used by a node that receives audio from the network
 
     bool direct_updates() const { return update_direct == "1"; }
     bool github_updates() const { return update_github == "1"; }
@@ -51,12 +88,17 @@ struct Settings {
             const bool scheme = value.rfind("mqtt://", 0) == 0 || value.rfind("mqtts://", 0) == 0;
             if (!value.empty() && (value.size() > 128 || !scheme || !only_of(value, ":/.-_[]"))) return false;
             mqtt_uri = value;
-        } else if (key == "update_direct" || key == "update_github") {
+        } else if (key == "update_direct" || key == "update_github" || key == "audio_listen") {
             if (value != "0" && value != "1") return false;
-            (key == "update_direct" ? update_direct : update_github) = value;
+            (key == "update_direct" ? update_direct : key == "update_github" ? update_github : audio_listen) = value;
         } else if (key == "github_owner") {
             if (value.empty() || value.size() > 39 || !only_of(value, "-")) return false;
             github_owner = value;
+        } else if (key == "ip_address" || key == "ip_netmask" || key == "ip_gateway" || key == "ip_dns") {
+            std::uint32_t number = 0;
+            if (!value.empty() && !parse_ipv4(value, number)) return false;
+            if (key == "ip_netmask" && !value.empty() && !is_netmask(number)) return false;
+            (key == "ip_address" ? ip_address : key == "ip_netmask" ? ip_netmask : key == "ip_gateway" ? ip_gateway : ip_dns) = value;
         } else {
             return false;
         }
@@ -65,7 +107,9 @@ struct Settings {
 
     std::map<std::string, std::string> values() const {
         return {{"node_id", node_id}, {"mqtt_uri", mqtt_uri}, {"update_direct", update_direct},
-                {"update_github", update_github}, {"github_owner", github_owner}};
+                {"update_github", update_github}, {"github_owner", github_owner},
+                {"ip_address", ip_address}, {"ip_netmask", ip_netmask}, {"ip_gateway", ip_gateway}, {"ip_dns", ip_dns},
+                {"audio_listen", audio_listen}};
     }
 };
 
@@ -108,6 +152,28 @@ inline bool decode_config(const std::string& text, Settings& settings, std::uint
 }
 
 enum class ConfigSource { kDefaults, kStored, kRecovered };
+
+// The address the node takes. A fixed one needs an address and a netmask; anything short of that is DHCP.
+struct NetPlan {
+    bool dhcp = true;
+    std::uint32_t address = 0;  // the four numbers, the first one in the highest byte
+    std::uint32_t netmask = 0;
+    std::uint32_t gateway = 0;
+    std::uint32_t dns = 0;
+};
+
+inline NetPlan net_plan(const Settings& settings) {
+    NetPlan plan;
+    NetPlan fixed;
+    fixed.dhcp = false;
+    if (!parse_ipv4(settings.ip_address, fixed.address) || fixed.address == 0 || !parse_ipv4(settings.ip_netmask, fixed.netmask) ||
+        !is_netmask(fixed.netmask)) {
+        return plan;
+    }
+    if (!parse_ipv4(settings.ip_gateway, fixed.gateway)) fixed.gateway = 0;
+    if (!parse_ipv4(settings.ip_dns, fixed.dns)) fixed.dns = fixed.gateway;
+    return fixed;
+}
 
 class ConfigStore {
 public:

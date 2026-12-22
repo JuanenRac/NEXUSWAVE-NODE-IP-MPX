@@ -6,6 +6,7 @@
 #include <cstring>
 #include <string>
 
+#include "console.hpp"
 #include "identity.hpp"
 #include "release_source.hpp"
 #include "sim_platform.hpp"
@@ -228,7 +229,61 @@ static int github_update() {
     return 0;
 }
 
+static int network_settings() {
+    std::uint32_t address = 0;
+    CHECK(parse_ipv4("192.168.0.10", address) && address == 0xC0A8000AU);
+    CHECK(!parse_ipv4("", address) && !parse_ipv4("1.2.3", address) && !parse_ipv4("1.2.3.4.5", address));
+    CHECK(!parse_ipv4("1.2.3.256", address) && !parse_ipv4("01.2.3.4", address) && !parse_ipv4("1..2.3", address));
+    Settings settings;
+    CHECK(net_plan(settings).dhcp);
+    CHECK(!settings.set("ip_address", "node") && !settings.set("ip_netmask", "255.0.255.0") && !settings.set("ip_netmask", "0.0.0.0"));
+    CHECK(settings.set("ip_address", "10.0.0.5") && net_plan(settings).dhcp);  // no netmask yet
+    CHECK(settings.set("ip_netmask", "255.255.255.0") && settings.set("ip_gateway", "10.0.0.1"));
+    const NetPlan plan = net_plan(settings);
+    CHECK(!plan.dhcp && plan.address == 0x0A000005U && plan.netmask == 0xFFFFFF00U && plan.dns == 0x0A000001U);
+    SimStore memory;
+    ConfigStore store(memory);
+    store.load();
+    CHECK(store.save(settings));
+    ConfigStore again(memory);
+    CHECK(again.load() == ConfigSource::kStored && again.settings().ip_gateway == "10.0.0.1" && !net_plan(again.settings()).dhcp);
+    CHECK(settings.set("ip_address", "") && net_plan(settings).dhcp);
+    return 0;
+}
+
+struct FakeActions : ConsoleActions {
+    int restarts = 0;
+    std::string status() override { return "st"; }
+    std::string update_github() override { return "gh"; }
+    std::string revert() override { return "rv"; }
+    void reboot() override { ++restarts; }
+};
+
+static int console() {
+    SimStore memory;
+    ConfigStore store(memory);
+    store.load();
+    FakeActions actions;
+    CHECK(run_command("", store, actions).empty() && run_command(" \r\n", store, actions).empty());
+    CHECK(run_command("status\r", store, actions) == "st" && run_command("update github", store, actions) == "gh");
+    CHECK(run_command("revert", store, actions) == "rv");
+    CHECK(run_command("set update_direct 1", store, actions) == "saved; used from the next start");
+    CHECK(store.settings().direct_updates() && store.revision() == 1);
+    CHECK(run_command("show", store, actions).find("update_direct=1\n") != std::string::npos);
+    CHECK(run_command("set update_direct 2", store, actions).rfind("not accepted", 0) == 0 && store.revision() == 1);
+    CHECK(run_command("set password x", store, actions).rfind("not accepted", 0) == 0);
+    CHECK(run_command("set ip_address 10.0.0.5", store, actions).rfind("saved", 0) == 0);
+    CHECK(run_command("set ip_address", store, actions).rfind("saved", 0) == 0 && store.settings().ip_address.empty());
+    memory.fail_writes = true;
+    CHECK(run_command("set node_id b", store, actions) == "could not be saved" && store.settings().node_id == "node-1");
+    CHECK(run_command("nothing", store, actions).rfind("unknown command", 0) == 0);
+    CHECK(run_command(std::string(kMaxCommandBytes + 1, 'a'), store, actions) == "too long");
+    CHECK(run_command("reboot", store, actions) == "restarting" && actions.restarts == 1);
+    return 0;
+}
+
 int main() {
+    if (network_settings() || console()) return 1;
     if (digests() || settings() || identity() || direct_update() || rollback() || github_update()) return 1;
     std::printf("PASS\n");
     return 0;

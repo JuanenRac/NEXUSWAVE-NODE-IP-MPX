@@ -1,3 +1,3 @@
 # Bench bring-up
 
-Not done. It needs a chosen board and converter.
+Not done. The board is the Waveshare ESP32-P4-ETH (`docs/FLASHING.md`); a converter is still to be chosen.
