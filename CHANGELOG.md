@@ -6,6 +6,8 @@
 
 ### Added
 
+- The common base of the nodes, copied from NEXUSWAVE-FIRMWARE: settings that are kept, identity and status, signed updates by direct package or from GitHub (both off by default) and rollback, with tests on a simulated node (`docs/NODE_BASICS.md`). Nothing has been tried on hardware.
+- Build workflow that packs the ESP32-P4 image unsigned (candidate chip; no network is brought up and it has not run on a board).
 - The audio chain is put together (`core/audio_chain.hpp`): the RTP packets go through the input from the network and the buffer that follows the clock drift, then the rate conversion, into the real MPX generator of the locked library copy. One thread may receive while another renders; before the audio arrives, and when the stream stops, the pilot and the RDS stay on air.
 - UDP input of the RTP packets (`core/udp_input.hpp`, plain BSD sockets, never blocking), off by default and bound to the loopback unless another address is set. Its settings and those of the stream are in `config/audio_input.conf`, read by `core/audio_input_config.hpp`.
 - Host tests of the whole chain with synthetic RTP packets, also sent through a real UDP socket on the loopback (`tests/test_audio_chain.cpp`). The firmware does not start the chain yet and nothing has been tried on hardware.
