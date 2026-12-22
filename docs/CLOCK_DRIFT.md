@@ -17,7 +17,7 @@ Evidence level: **simulation on a PC** (`tests/test_stream_buffer.cpp`): packets
 
 ## Network input
 
-`core/network_input.hpp` sits in front of the buffer. The decoder of the wire format (not decided yet) hands it each packet with the position of its first frame in the stream, counted in frames at the nominal rate of the source.
+`core/network_input.hpp` sits in front of the buffer. The decoder of the wire format, `core/rtp_receiver.hpp` (RTP, RFC 3550, with linear audio L16 and L24 as in RFC 3551 and RFC 3190), hands it each packet with the position of its first frame in the stream, counted in frames at the nominal rate of the source.
 
 - A gap of up to 200 ms between packets is filled with silence, so the buffer keeps the place of the lost audio and the fill does not sag. A longer gap is taken as a restart of the stream: nothing is inserted and the stream is followed from the new position.
 - A packet that arrives after its place has passed, or twice, is dropped; a packet that overlaps the one before adds only the frames that are new. The position wraps around at 2^32 frames.
@@ -26,4 +26,4 @@ Evidence level: **simulation on a PC** (`tests/test_stream_buffer.cpp`): packets
 
 Simulated figures (`tests/test_network_input.cpp`): a source 200 ppm fast, 5 ms of jitter and one packet in fifty lost, over 400 s. The correction stays within 20 ppm of the drift over the last 100 s, with no underrun and nothing dropped, and the frames concealed are exactly those that went missing.
 
-Not tried on hardware. The wire format and the socket are not written: the packets in the tests are synthetic. The adapter is tried against a double of the DSP interface; running it with the real MPX generator is pending.
+Not tried on hardware. The socket is not written: the RTP packets in the tests are synthetic. The adapter is tried against a double of the DSP interface; running it with the real MPX generator is pending.

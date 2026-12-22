@@ -1,0 +1,20 @@
+{
+  "source": "NEXUSWAVE-AUDIO-DSP",
+  "version": "0.0.1",
+  "files": {
+    "audio_source.hpp": "ca19c1e844b6721dc3d8c1c5ce160a41b98abe6a616f412cd909dfa82514cfe6",
+    "kaiser.hpp": "4d98c04d0b63bcb479fa3e94987d26d256edd18e57b8a83e92004c30e2599041",
+    "levels.hpp": "ba5a6c8b706ad4dd779b06bc56eebad6d644caa02180b5819503ba93e5976068",
+    "lowpass.hpp": "5c350dd0394bae436806f06a55293ff25b2a598d0a4a4c62825a271b1dbd579c",
+    "mpx.hpp": "144051fdf1c25c6c55b275437dc23343908aeeb9fd609856b582ff42cf7378a0",
+    "mpx_generator.hpp": "e09bae063e6242cb19a829ffe3eadf9f2386825b2510c35cf5c92278d621a8db",
+    "peak_limiter.hpp": "bbcebb30aef413d725d0a2ab60c7ef66d4db45f9cde666c892dc3418da336c62",
+    "pilot_clock.hpp": "9897af2b8a2f23ad7ee2023c97da98147545a9238e02919236a99e4fe31d7478",
+    "preemphasis.hpp": "e8254164fa1aaf2dddcc1f4153a1c9afae6f6de36bb8cdee05aa5fc4425e63fb",
+    "rate_converter.hpp": "a6cf8186c6e37c40dbec3ba4f2dbce8385c27f599888023ba1c2079ddb9748c2",
+    "rds_block.hpp": "3dac84aacf47bab0ed3743704210bcddb0031761f8671eea50bd31fe12d5323a",
+    "rds_charset.hpp": "cd15f6bdb806195a84bab559321295bbde933d998c1aa39af6f68739f14f927d",
+    "rds_groups.hpp": "0fd6b6a98018a17f5d52fa9f2ae5755885c284f158573b9e6da4963ee8ff0f3c",
+    "rds_modulator.hpp": "abf879cf31bcea6b360f011bd3e076f5e39c927a9377bc9631d8b07c93caeb41"
+  }
+}

@@ -24,8 +24,8 @@ struct NetworkInputCounters {
 };
 
 // What the decoding of the wire format hands over: where the first frame sits in the stream, counted in frames at the nominal
-// rate of the source (the position of the packet, as a timestamp would give it), and the frames themselves. The wire format is
-// not decided yet and is not part of this class. Not thread safe: the caller protects it, and the buffer behind it, against pop().
+// rate of the source (the position of the packet, as a timestamp would give it), and the frames themselves. The wire format (RTP)
+// is decoded by RtpReceiver, which is not part of this class. Not thread safe: the caller protects it, and the buffer behind it, against pop().
 class NetworkInput {
 public:
     explicit NetworkInput(StreamBuffer& buffer) : buffer_(buffer) {}
@@ -41,6 +41,9 @@ public:
         expected_ = 0;
         counters_ = NetworkInputCounters{};
     }
+
+    // The next packet starts the stream again, wherever it is; the counters are kept. For a new source.
+    void resync() { started_ = false; }
 
     void on_packet(std::uint32_t position, const Frame* frames, std::size_t count) {
         if (frames == nullptr || count == 0) {
