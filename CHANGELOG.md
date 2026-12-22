@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- The firmware did not build: `sdkconfig.defaults` now declares 8 MB of flash, the smallest size that holds the partition table (the board is not chosen yet).
+
+- Manual build workflow (`.github/workflows/firmware-build.yml`): the ESP32-P4 application and complete images, with `SHA256SUMS`, a build manifest and a build-provenance attestation. It signs and publishes nothing; the images have not run on a board.
+
 - The repository structure figure lists the folders the repository has now.
 ### Added
 

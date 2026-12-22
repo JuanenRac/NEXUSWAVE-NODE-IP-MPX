@@ -1,0 +1,183 @@
+# NEXUSWAVE-NODE-IP-MPX - Firmware build. Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>. GPL-3.0-or-later.
+# Started by hand only (workflow_dispatch), by the owner, on a commit of main. It builds the ESP32-P4 image in the official ESP-IDF container, without any file of secrets/. ESP32-P4 is a candidate board and the image has never run on one.
+# It holds no key, signs nothing and publishes no release: the files, SHA256SUMS and build-manifest.json are one artifact with a build-provenance attestation.
+name: Firmware build (manual)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firmware-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan the build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - name: Only the owner starts a build
+        env:
+          ACTOR: ${{ github.actor }}
+          OWNER: ${{ github.repository_owner }}
+        run: '[ "$ACTOR" = "$OWNER" ] || { echo "::error::only the owner of the repository starts a build"; exit 1; }'
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Make sure the commit belongs to the main branch
+        run: |
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main || { echo "::error::the commit is not part of the main branch; merge it first"; exit 1; }
+
+      - name: Read the version
+        id: plan
+        run: |
+          set -euo pipefail
+          version="$(python3 -c "import json; print(json.load(open('nexuswave.project.json', encoding='utf-8'))['version'])")"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad version $version"; exit 1; }
+          grep -q "^## \[$version\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build the image
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Make sure no secret file is in the checkout
+        run: |
+          set -euo pipefail
+          extra="$(find secrets -type f ! -name README.md 2>/dev/null)"
+          [ -z "$extra" ] || { echo "::error::secrets/ has files: a public image must not be built with them"; exit 1; }
+
+      - name: Build the image in the ESP-IDF container
+        run: |
+          docker run --rm -v "$PWD":/project -w /project espressif/idf:v5.5.5 \
+            bash -c "idf.py build && idf.py merge-bin -o nexuswave_ip_mpx-complete.bin"
+
+      - name: Check the version in the image and name the files
+        run: |
+          set -euo pipefail
+          grep -aqF "$VERSION" "build/nexuswave_ip_mpx.bin" || { echo "::error::the image does not carry the version $VERSION"; exit 1; }
+          mkdir -p out
+          cp "build/nexuswave_ip_mpx.bin" "out/nexuswave-node-ip-mpx-$VERSION-esp32p4-app.bin"
+          cp "build/nexuswave_ip_mpx-complete.bin" "out/nexuswave-node-ip-mpx-$VERSION-esp32p4-complete.bin"
+          ls -l out
+
+      - name: Upload the image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parts-image
+          path: out/*.bin
+          if-no-files-found: error
+          retention-days: 7
+
+  collect:
+    name: Collect, check and attest
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      TOOLCHAIN: "espressif/idf:v5.5.5, target esp32p4"
+      REPRODUCIBLE: "false"
+    steps:
+      - name: Download the builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: parts-*
+          path: parts
+
+      - name: Compare the builds and write SHA256SUMS and the build manifest
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, shutil
+          from pathlib import Path
+
+          # a single artifact is unpacked straight into parts/, several into one folder each
+          builds = sorted(p for p in Path("parts").iterdir() if p.is_dir()) or [Path("parts")]
+          wanted = 2 if os.environ["REPRODUCIBLE"] == "true" else 1
+          assert len(builds) == wanted, f"expected {wanted} build(s), found {len(builds)}"
+
+          def digests(folder):
+              return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(folder.iterdir())}
+
+          found = digests(builds[0])
+          assert found, "the build made no file"
+          for other in builds[1:]:
+              assert digests(other) == found, f"the builds differ: {found} != {digests(other)}"
+          Path("files").mkdir()
+          for name in found:
+              shutil.copy(builds[0] / name, Path("files") / name)
+          Path("files/SHA256SUMS").write_text("".join(f"{digest}  {name}\n" for name, digest in found.items()), encoding="utf-8")
+          manifest = {
+              "schema": "nexuswave-build/1", "repository": os.environ["GITHUB_REPOSITORY"], "version": os.environ["VERSION"], "commit": os.environ["GITHUB_SHA"],
+              "run_id": os.environ["GITHUB_RUN_ID"], "toolchain": os.environ["TOOLCHAIN"], "signed": False, "reproducible": os.environ["REPRODUCIBLE"] == "true",
+              "hardware_tested": False,
+              "files": [{"name": name, "sha256": digest, "bytes": os.path.getsize(Path("files") / name)} for name, digest in found.items()],
+          }
+          Path("files/build-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          PY
+          { echo "### NEXUSWAVE-NODE-IP-MPX $VERSION (unsigned, not tried on real hardware)"; sed 's/^/- /' files/SHA256SUMS; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Attest the provenance of the files
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            files/*
+
+      - name: Upload the build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firmware-node-ip-mpx-${{ needs.plan.outputs.version }}
+          path: files/*
+          if-no-files-found: error
+          retention-days: 30
+
+  verify:
+    name: Verify the artifact as a stranger would
+    needs: [plan, collect]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SIGNER: ${{ github.repository }}/.github/workflows/firmware-build.yml
+    steps:
+      - name: Download the build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: firmware-node-ip-mpx-${{ needs.plan.outputs.version }}
+          path: build
+
+      - name: Check hashes and attestation
+        run: |
+          set -euo pipefail
+          cd build
+          sha256sum -c SHA256SUMS
+          for file in ./*; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --signer-workflow "$SIGNER" --source-digest "$GITHUB_SHA" >/dev/null
+            echo "attestation ok: $file"
+          done
