@@ -3,6 +3,7 @@
   "version": "0.0.1",
   "files": {
     "audio_source.hpp": "ca19c1e844b6721dc3d8c1c5ce160a41b98abe6a616f412cd909dfa82514cfe6",
+    "chain_status.hpp": "638303054cfc765cbbbfc8d8e0e894c9e0dbd70368aac306b461379baebcdddd",
     "kaiser.hpp": "4d98c04d0b63bcb479fa3e94987d26d256edd18e57b8a83e92004c30e2599041",
     "levels.hpp": "ba5a6c8b706ad4dd779b06bc56eebad6d644caa02180b5819503ba93e5976068",
     "lowpass.hpp": "5c350dd0394bae436806f06a55293ff25b2a598d0a4a4c62825a271b1dbd579c",
