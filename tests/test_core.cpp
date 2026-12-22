@@ -25,6 +25,10 @@ int main() {
     CHECK(supervisor.active(200) == nexuswave::Source::kBackup);
     CHECK(supervisor.active(1000) == nexuswave::Source::kNone);
     CHECK(!nexuswave::topic("mpx-1", "audio.source.status").empty());
+    CHECK(nexuswave::topic("ip-mpx-1", "chain") == "nexuswave/ip-mpx-1/chain");
+    CHECK(nexuswave::topic("ip+mpx", "chain").empty());
+    CHECK(nexuswave::topic("ip-mpx-1", "chain#").empty());
+    CHECK(nexuswave::topic("ip-mpx-1", "chain\n").empty());
     std::printf("%d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;
 }
