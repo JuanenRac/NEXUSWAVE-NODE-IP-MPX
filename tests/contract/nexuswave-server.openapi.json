@@ -1,0 +1,226 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "NEXUSWAVE server API",
+    "version": "0.0.1",
+    "license": {
+      "name": "GPL-3.0-or-later"
+    }
+  },
+  "paths": {
+    "/healthz": {
+      "get": {
+        "summary": "Liveness",
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        }
+      }
+    },
+    "/api/v1/info": {
+      "get": {
+        "summary": "Name and version",
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        }
+      }
+    },
+    "/api/v1/nodes": {
+      "get": {
+        "summary": "Known nodes",
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        }
+      }
+    },
+    "/api/v1/chain": {
+      "get": {
+        "summary": "Status of the audio chain of each node: level, clock drift, RTP counters, peak limiter and RDS",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChainStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/messages": {
+      "post": {
+        "summary": "Ingest one message of the contract",
+        "security": [
+          {
+            "ingestToken": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "../schemas/envelope.schema.json"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "400": {
+            "description": "Rejected by the contract"
+          },
+          "401": {
+            "description": "Wrong token"
+          },
+          "503": {
+            "description": "Ingest is not configured"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ChainStatus": {
+        "type": "object",
+        "required": [
+          "simulated",
+          "nodes"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "simulated": {
+            "type": "boolean",
+            "description": "True when the values come from the simulator of the server and not from nodes."
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChainNode"
+            }
+          }
+        }
+      },
+      "ChainNode": {
+        "type": "object",
+        "required": [
+          "node_id",
+          "level_dbfs",
+          "clock_drift_ppm",
+          "rtp",
+          "peak_limiter",
+          "rds",
+          "updated_ms"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+          },
+          "level_dbfs": {
+            "type": "number",
+            "maximum": 0,
+            "description": "Audio level in dB relative to full scale."
+          },
+          "clock_drift_ppm": {
+            "type": "number",
+            "description": "Drift between the clock of the source and the clock of the output, in parts per million."
+          },
+          "rtp": {
+            "$ref": "#/components/schemas/RtpCounters"
+          },
+          "peak_limiter": {
+            "$ref": "#/components/schemas/PeakLimiter"
+          },
+          "rds": {
+            "$ref": "#/components/schemas/RdsIdentity"
+          },
+          "updated_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Time of the last reading, in milliseconds since the Unix epoch."
+          }
+        }
+      },
+      "RtpCounters": {
+        "type": "object",
+        "required": [
+          "received",
+          "lost",
+          "reordered"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "received": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lost": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reordered": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "PeakLimiter": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "active"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the limiter is switched on in the configuration (off by default)."
+          },
+          "active": {
+            "type": "boolean",
+            "description": "Whether the limiter is reducing the peaks right now; never true when it is not enabled."
+          }
+        }
+      },
+      "RdsIdentity": {
+        "type": "object",
+        "required": [
+          "pi",
+          "ps"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "pi": {
+            "type": "string",
+            "pattern": "^[0-9A-F]{4}$",
+            "description": "Programme Identification code, four hexadecimal digits."
+          },
+          "ps": {
+            "type": "string",
+            "maxLength": 8,
+            "description": "Programme Service name, up to eight characters; empty when there is none."
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "ingestToken": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  }
+}

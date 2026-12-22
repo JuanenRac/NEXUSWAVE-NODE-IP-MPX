@@ -10,7 +10,7 @@ endif()
 add_compile_options(-Wall -Wextra -Wpedantic -Werror)
 
 enable_testing()
-foreach(name core stream_buffer network_input rtp_receiver)
+foreach(name core stream_buffer network_input rtp_receiver chain_status)
   add_executable(test_${name} test_${name}.cpp)
   add_test(NAME ${name} COMMAND test_${name})
 endforeach()
