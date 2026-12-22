@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- The repository structure figure lists the folders the repository has now.
 ### Added
 
 - The copy of the firmware base is updated: a topic is now refused (empty) when the node identifier or the channel holds `+`, `#` or a control character. A test checks that the chain topic is still built and that those characters are refused.
