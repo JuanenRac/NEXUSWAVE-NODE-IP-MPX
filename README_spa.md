@@ -39,6 +39,14 @@ NEXUSWAVE es una plataforma modular de nodos, subsistemas y herramientas para ge
 
 El primer nodo del ecosistema: recibe audio por IP, lo procesa y entrega MPX estéreo con RDS en una salida analógica. No genera ni amplifica RF. El hardware no está decidido y el firmware nunca ha funcionado en una placa. Hoy tiene, probado solo en simulación en un PC: el decodificador de paquetes de audio RTP (L16 y L24), la entrada de audio de red con un búfer que sigue la deriva del reloj, una copia bloqueada de la librería AUDIO-DSP y el publicador del estado de la cadena de audio por MQTT, con el estado real del limitador de picos y el nivel medido.
 
+## Capturas de pantalla
+
+<p align="center">
+  <img src="docs/screenshots/ip-mpx-panel.png" alt="La página estática del panel abierta en un navegador. Es un esqueleto: no le llegan datos y el firmware todavía no la sirve." width="50%">
+</p>
+
+<p align="center"><em>La página estática del panel abierta en un navegador. Es un esqueleto: no le llegan datos y el firmware todavía no la sirve.</em></p>
+
 ## Estado del proyecto
 
 🟢 Hecho y verificado · 🟡 Funciona, con límites conocidos · 🟠 Hecho en parte o sin verificar · 🔴 Sin hacer
