@@ -1,6 +1,8 @@
 # NEXUSWAVE-NODE-IP-MPX defaults. Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>. GPL-3.0-or-later.
 # ESP32-P4 is a candidate, not a decision; board options are added when the board is chosen.
 CONFIG_IDF_TARGET="esp32p4"
+# The partition table needs 6.1 MB: without this line ESP-IDF assumes 2 MB and the build stops.
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
