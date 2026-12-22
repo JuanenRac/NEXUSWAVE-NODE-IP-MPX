@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Screenshots in the eight READMEs, taken from the running software (`docs/screenshots/`); the captions say where the data comes from. The `Screenshots` workflow of NEXUSWAVE-DOCS takes them again.
+
 ### Added
 
 - The audio chain is put together (`core/audio_chain.hpp`): the RTP packets go through the input from the network and the buffer that follows the clock drift, then the rate conversion, into the real MPX generator of the locked library copy. One thread may receive while another renders; before the audio arrives, and when the stream stops, the pilot and the RDS stay on air.
