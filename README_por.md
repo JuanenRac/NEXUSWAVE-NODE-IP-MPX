@@ -31,13 +31,13 @@ GPL-3.0-or-later - see LICENSE
 
 ---
 
-**Ponto da situação:** a versão 0.0.1 é um esqueleto. O que existe é uma estrutura mínima com os seus testes; as funções descritas abaixo estão previstas. Nada foi experimentado em hardware real.
+**Ponto da situação:** versão 0.0.1. Para além do esqueleto, existem as primeiras peças da cadeia de áudio, experimentadas apenas com testes automáticos e em simulação; as restantes funções descritas abaixo estão previstas. Nada foi experimentado em hardware real.
 
 ## Resumo
 
 O NEXUSWAVE é uma plataforma modular de nós, subsistemas e ferramentas para gerar, processar, distribuir, supervisionar e controlar a radiodifusão FM analógica. Trabalha com MPX em banda base; não gera nem amplifica RF.
 
-O primeiro nó do ecossistema: recebe áudio por IP, processa-o e entrega MPX estéreo com RDS numa saída analógica. Não gera nem amplifica RF. O hardware não está decidido e o firmware nunca correu numa placa.
+O primeiro nó do ecossistema: recebe áudio por IP, processa-o e entrega MPX estéreo com RDS numa saída analógica. Não gera nem amplifica RF. O hardware não está decidido e o firmware nunca correu numa placa. Hoje tem, experimentado apenas em simulação num PC: o descodificador de pacotes de áudio RTP (L16 e L24), a entrada de áudio de rede com um buffer que acompanha o desvio do relógio, uma cópia bloqueada da biblioteca AUDIO-DSP e o publicador do estado da cadeia de áudio por MQTT, com o estado real do limitador de picos e o nível medido.
 
 ## Estado do projeto
 
@@ -45,8 +45,8 @@ O primeiro nó do ecossistema: recebe áudio por IP, processa-o e entrega MPX es
 
 | Área | Estado | O que significa aqui |
 |---|---|---|
-| Software | 🟠 | Esqueleto mínimo; as funções previstas não estão escritas. |
-| Testes | 🟠 | Os testes cobrem apenas o esqueleto. |
+| Software | 🟠 | Escrito em parte: o estado da cadeia de áudio está feito e experimentado em simulação; as restantes funções previstas não estão escritas. |
+| Testes | 🟠 | Testes automáticos com dados sintéticos e dobles; sem equipamento real, sem broker real e sem navegador. |
 | Hardware | 🔴 | Nada correu em hardware real. |
 | Documentação | 🟠 | Oito README e primeiras notas; crescerá com o código. |
 
