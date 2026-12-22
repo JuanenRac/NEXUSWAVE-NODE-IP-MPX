@@ -14,3 +14,12 @@ foreach(name core stream_buffer network_input rtp_receiver chain_status chain_pu
   add_executable(test_${name} test_${name}.cpp)
   add_test(NAME ${name} COMMAND test_${name})
 endforeach()
+
+# The whole chain, with a real UDP socket on the loopback: needs BSD sockets.
+if(UNIX)
+  find_package(Threads REQUIRED)
+  add_executable(test_audio_chain test_audio_chain.cpp)
+  target_link_libraries(test_audio_chain Threads::Threads)
+  target_compile_definitions(test_audio_chain PRIVATE AUDIO_INPUT_CONF="${CMAKE_CURRENT_SOURCE_DIR}/../config/audio_input.conf")
+  add_test(NAME audio_chain COMMAND test_audio_chain)
+endif()
