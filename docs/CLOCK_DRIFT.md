@@ -15,4 +15,15 @@ Evidence level: **simulation on a PC** (`tests/test_stream_buffer.cpp`): packets
 - Drifts from -200 to +300 ppm: over the last 100 s the mean correction is within 1 ppm of the drift and moves less than 40 ppm around it, with no underrun and nothing dropped.
 - Reading error while correcting, 100 Hz to 15 kHz: below -92 dB of the tone.
 
-Not tried on hardware. The buffer is not yet connected to a network receiver or to the MPX generator.
+## Network input
+
+`core/network_input.hpp` sits in front of the buffer. The decoder of the wire format (not decided yet) hands it each packet with the position of its first frame in the stream, counted in frames at the nominal rate of the source.
+
+- A gap of up to 200 ms between packets is filled with silence, so the buffer keeps the place of the lost audio and the fill does not sag. A longer gap is taken as a restart of the stream: nothing is inserted and the stream is followed from the new position.
+- A packet that arrives after its place has passed, or twice, is dropped; a packet that overlaps the one before adds only the frames that are new. The position wraps around at 2^32 frames.
+- `BufferedAudioSource` reads the buffer as the audio source of the MPX generator. It never blocks: it returns the frames that are ready and the generator takes the rest as silence. It is written against the interface of the DSP library, which the firmware supplies as `AudioSource` and `StereoFrame`.
+- Counters: packets, lost frames, late packets, overlapping frames and restarts.
+
+Simulated figures (`tests/test_network_input.cpp`): a source 200 ppm fast, 5 ms of jitter and one packet in fifty lost, over 400 s. The correction stays within 20 ppm of the drift over the last 100 s, with no underrun and nothing dropped, and the frames concealed are exactly those that went missing.
+
+Not tried on hardware. The wire format and the socket are not written: the packets in the tests are synthetic. The adapter is tried against a double of the DSP interface; running it with the real MPX generator is pending.

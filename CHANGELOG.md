@@ -4,6 +4,7 @@
 
 ### Added
 
+- The audio input from the network: packets are put in order by their position in the stream, a missing stretch of up to 200 ms is replaced by silence, late and repeated packets are dropped, and an audio source with the interface of the MPX generator reads from the buffer. Tried only with synthetic packets in simulation on a PC (`docs/CLOCK_DRIFT.md`); no wire format or socket yet.
 - A buffer of the received audio that follows the drift between the clock of the source and the clock of the output, tried only in simulation on a PC (`docs/CLOCK_DRIFT.md`).
 
 ### Changed
