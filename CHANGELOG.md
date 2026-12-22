@@ -4,7 +4,9 @@
 
 ### Added
 
-- The audio input from the network: packets are put in order by their position in the stream, a missing stretch of up to 200 ms is replaced by silence, late and repeated packets are dropped, and an audio source with the interface of the MPX generator reads from the buffer. Tried only with synthetic packets in simulation on a PC (`docs/CLOCK_DRIFT.md`); no wire format or socket yet.
+- The decoder of the RTP packets that carry the audio (`core/rtp_receiver.hpp`): it checks the version, the padding and the extension, skips the list of sources, accepts one payload type with L16 or L24 (big-endian, one or two channels), follows the sequence number extended to 32 bits across its wrap-around to count loss, reordering and duplicates, hands the timestamp as the position of each packet to the audio input from the network, and keeps the first source unless told to follow a new one. Tried only with synthetic packets (loss, reordering, duplicates, sequence and timestamp wrap-around) in simulation on a PC; no socket yet.
+- The audio library is carried as a copy with a lock: `core/dsp/` holds the headers of NEXUSWAVE-AUDIO-DSP and `audio_dsp.lock` records its version and the digest of each file. `tools/sync_audio_dsp.py` refreshes the copy (`--check` compares it with the library, `--verify` compares it with the lock) and a test fails when the copy was edited by hand.
+- The audio input from the network: packets are put in order by their position in the stream, a missing stretch of up to 200 ms is replaced by silence, late and repeated packets are dropped, and an audio source with the interface of the MPX generator reads from the buffer. Tried only with synthetic packets in simulation on a PC (`docs/CLOCK_DRIFT.md`).
 - A buffer of the received audio that follows the drift between the clock of the source and the clock of the output, tried only in simulation on a PC (`docs/CLOCK_DRIFT.md`).
 
 ### Changed
