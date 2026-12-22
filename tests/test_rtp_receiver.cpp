@@ -196,7 +196,8 @@ static void test_extension_and_sources() {
 
     // The extension says it is longer than what is left.
     Bytes lying = make(extended);
-    lying[12 + 8 + 3] = 200;
+    lying[12 + 8 + 2] = 0xFF;
+    lying[12 + 8 + 3] = 0xFF;  // 65535 words are far more than the datagram holds
     CHECK(RtpReceiver::parse(lying.data(), lying.size(), packet) == RtpStatus::kBadExtension);
 
     // The extension bit with no room for its header.
