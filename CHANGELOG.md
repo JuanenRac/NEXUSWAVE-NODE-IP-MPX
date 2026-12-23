@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- README in eight languages brought up to date with what is on `main`, generated from NEXUSWAVE-DOCS.
+
 ### Added
 
 - Protection of the received stream (`core/stream_protection.hpp`, off by default): two network paths that carry the same stream are merged and the first copy of each packet is used; late packets are put back in order; lost ones are rebuilt from parity packets over rows and columns (`core/fec.hpp`, a format of this project); what cannot be had within `reorder_wait_ms` is counted as lost and concealed with silence. See `docs/ROBUSTNESS.md`.
