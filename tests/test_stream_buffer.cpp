@@ -249,7 +249,23 @@ static void test_invalid_samples_are_silence() {
     CHECK(buffer.counters().invalid_input == 5760);
 }
 
+// A batch is one arrival: the speed is steered only when it ends.
+static void test_a_batch_is_measured_once_at_its_end() {
+    nexuswave::StreamBuffer buffer;
+    CHECK(buffer.configure(nexuswave::StreamBufferConfig{}));
+    std::vector<nexuswave::Frame> frames(2880);
+    buffer.push(frames.data(), frames.size());  // the target: 60 ms
+    buffer.begin_batch();
+    for (int i = 0; i < 5; ++i) {
+        buffer.push(frames.data(), 240);
+    }
+    CHECK(buffer.correction_ppm() == 0.0);
+    buffer.end_batch();
+    CHECK(buffer.correction_ppm() > 0.0);
+}
+
 int main() {
+    test_a_batch_is_measured_once_at_its_end();
     test_configuration();
     test_it_follows_a_drifting_source();
     test_without_correction_the_drift_piles_up();

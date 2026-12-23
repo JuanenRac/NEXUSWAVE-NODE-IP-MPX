@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Added
+
+- Protection of the received stream (`core/stream_protection.hpp`, off by default): two network paths that carry the same stream are merged and the first copy of each packet is used; late packets are put back in order; lost ones are rebuilt from parity packets over rows and columns (`core/fec.hpp`, a format of this project); what cannot be had within `reorder_wait_ms` is counted as lost and concealed with silence. See `docs/ROBUSTNESS.md`.
+- Seeded simulation of a bad network with its measured figures (`tests/test_impairments.cpp`): loss, bursts, reordering, duplicates, a path that dies and a sender clock that drifts. Simulation on a PC only; nothing has been tried on hardware.
+- The second UDP path, the accepted sender (`udp_source`) and the settings of the protection in `config/audio_input.conf`.
+
+### Changed
+
+- Unsafe network settings are refused: public, multicast and broadcast addresses, ports below 1024, and `0.0.0.0` unless `udp_any_interface = on`. Datagrams whose sender is not a loopback, private or link-local address are dropped and counted. A file that had `udp_bind = 0.0.0.0` now needs `udp_any_interface = on`.
+- The clock recovery measures the audio held once for packets that are handed over together, so waiting for a lost packet does not disturb the speed correction.
+- The copy of NEXUSWAVE-AUDIO-DSP is refreshed (audio processor with named profiles and meters, updated peak limiter); the node does not use the processor yet.
+
 - Screenshots in the eight READMEs, taken from the running software (`docs/screenshots/`); the captions say where the data comes from. The `Screenshots` workflow of NEXUSWAVE-DOCS takes them again.
 
 ### Added

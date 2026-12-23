@@ -11,6 +11,7 @@
 #include "dsp/mpx_generator.hpp"
 #include "dsp/rate_converter.hpp"
 #include "rtp_receiver.hpp"
+#include "stream_protection.hpp"
 
 namespace nexuswave {
 
@@ -19,9 +20,10 @@ struct AudioChainConfig {
     NetworkInputConfig network{};
     RtpConfig rtp{};
     dsp::MpxConfig mpx{};
+    ProtectionConfig protection{};  // off unless wait_ms is set
 };
 
-// RtpReceiver -> NetworkInput -> StreamBuffer -> RateConvertingSource -> MpxGenerator.
+// StreamProtector (when on) -> RtpReceiver -> NetworkInput -> StreamBuffer -> RateConvertingSource -> MpxGenerator.
 // One thread may call on_datagram() while another calls render(): the buffer is locked only while it is written or read, never
 // while the composite is computed. configure(), generator() and the counters are for when neither of the two is running.
 class AudioChain {
@@ -30,9 +32,13 @@ public:
     bool configure(const AudioChainConfig& config) {
         if (!StreamBuffer::config_is_valid(config.buffer) || !dsp::mpx_config_is_valid(config.mpx) ||
             !dsp::RateConverter::rates_are_supported(config.buffer.sample_rate, config.mpx.sample_rate) ||
+            !StreamProtector::config_is_valid(config.protection, config.rtp) ||
+            // A packet given up later than the audio held would always run the buffer dry.
+            (config.protection.wait_ms > 0 && config.protection.wait_ms >= config.buffer.target_ms) ||
             !receiver_.configure(config.rtp)) {
             return false;
         }
+        protector_.configure(config.protection, config.rtp);
         converted_.reset();
         source_.reset();
         buffer_.configure(config.buffer);
@@ -43,9 +49,32 @@ public:
         return true;
     }
 
-    RtpStatus on_datagram(const std::uint8_t* data, std::size_t size) {
+    // path is 0 or 1 and now_us the time of arrival; both matter only when the protection is on.
+    RtpStatus on_datagram(const std::uint8_t* data, std::size_t size, std::size_t path = 0, std::uint64_t now_us = 0) {
         const std::lock_guard<std::mutex> lock(mutex_);
-        return converted_ ? receiver_.on_datagram(data, size) : RtpStatus::kNotConfigured;
+        if (!converted_) {
+            return RtpStatus::kNotConfigured;
+        }
+        if (!protector_.enabled()) {
+            return receiver_.on_datagram(data, size);
+        }
+        const std::uint64_t refused = protector_.counters().rejected;
+        buffer_.begin_batch();
+        protector_.on_datagram(data, size, path, now_us, [this](const std::uint8_t* at, std::size_t bytes) {
+            receiver_.on_datagram(at, bytes);
+        });
+        buffer_.end_batch();
+        return protector_.counters().rejected == refused ? RtpStatus::kOk : RtpStatus::kRefused;
+    }
+
+    // Gives up the packets that have waited long enough. Call it regularly, also when nothing arrives.
+    void poll(std::uint64_t now_us) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        if (converted_ && protector_.enabled()) {
+            buffer_.begin_batch();
+            protector_.poll(now_us, [this](const std::uint8_t* at, std::size_t bytes) { receiver_.on_datagram(at, bytes); });
+            buffer_.end_batch();
+        }
     }
 
     // Writes count composite samples at the rate of the generator. Audio that has not arrived is silence, so the pilot and the
@@ -54,6 +83,18 @@ public:
 
     dsp::MpxGenerator& generator() { return generator_; }
     const RtpCounters& rtp_counters() const { return receiver_.counters(); }
+    const StreamProtector& protector() const { return protector_; }
+
+    // The counters of the stream as it came from the network: with the protection on, loss is what was left after it, and
+    // reordering and duplicates are those it saw, which the decoder behind it no longer does.
+    RtpCounters stream_counters() const {
+        RtpCounters counters = receiver_.counters();
+        if (protector_.enabled()) {
+            counters.reordered = protector_.counters().reordered;
+            counters.duplicates = protector_.counters().duplicates;
+        }
+        return counters;
+    }
     const NetworkInputCounters& network_counters() const { return input_.counters(); }
     const StreamBuffer& buffer() const { return buffer_; }
 
@@ -78,6 +119,7 @@ private:
     StreamBuffer buffer_;
     NetworkInput input_{buffer_};
     RtpReceiver receiver_{input_};
+    StreamProtector protector_;
     dsp::MpxGenerator generator_;
     std::unique_ptr<Locked> source_;
     std::unique_ptr<dsp::RateConvertingSource> converted_;

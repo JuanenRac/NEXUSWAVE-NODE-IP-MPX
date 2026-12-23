@@ -33,6 +33,7 @@ enum class RtpStatus {
     kBadPayloadLength,// empty, too long, or not a whole number of frames
     kForeignSource,   // another SSRC than the one being followed
     kDuplicate,       // the same sequence number was already received
+    kRefused,         // refused by the protection stage in front of this decoder
 };
 
 // What the header and the payload of a packet hold, after the checks of the format.

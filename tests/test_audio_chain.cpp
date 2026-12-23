@@ -133,16 +133,74 @@ static void test_the_configuration_file() {
     std::stringstream text;
     text << file.rdbuf();
     UdpInputConfig udp;
+    UdpInputConfig second;
     AudioChainConfig config;
     CHECK(!text.str().empty());
-    CHECK(nexuswave::parse_audio_input_config(text.str(), udp, config));
+    CHECK(nexuswave::parse_audio_input_config(text.str(), udp, second, config));
+    CHECK(!second.listen && second.port == 5006 && config.protection.wait_ms == 0 && !config.protection.fec);
     CHECK(!udp.listen && udp.port == 5004 && udp.bind_address == "127.0.0.1");
     CHECK(config.buffer.sample_rate == 48000 && config.rtp.bits == 24 && !config.mpx.limiter.enabled);
     for (const char* bad : {"udp_listen = yes", "udp_port = 70000", "udp_bind = here", "rtp_bits = 20", "nothing = 1",
                             "udp_port = 1\nudp_port = 2", "udp_port", "target_ms = -1"}) {
-        CHECK(!nexuswave::parse_audio_input_config(bad, udp, config));
+        CHECK(!nexuswave::parse_audio_input_config(bad, udp, second, config));
     }
+    // Unsafe addresses and ports, and two paths that cannot work.
+    for (const char* bad : {"udp_bind = 0.0.0.0", "udp_bind = 8.8.8.8", "udp_bind = 224.0.0.1", "udp_bind = 255.255.255.255",
+                            "udp_bind_b = 100.64.0.1", "udp_source = 1.1.1.1", "udp_source = 0.0.0.0", "udp_port = 80",
+                            "udp_port = 0", "udp_port_b = 1023", "path_b = on",
+                            "path_b = on\nreorder_wait_ms = 20\nudp_port_b = 5004", "fec = maybe",
+                            "fec_payload_type = 200"}) {
+        CHECK(!nexuswave::parse_audio_input_config(bad, udp, second, config));
+    }
+    CHECK(!second.listen && udp.bind_address == "127.0.0.1" && config.protection.wait_ms == 0);
     CHECK(udp.port == 5004);
+    CHECK(nexuswave::parse_audio_input_config(
+        "udp_bind = 0.0.0.0\nudp_any_interface = on\npath_b = on\nreorder_wait_ms = 30\nfec = on\nudp_source = 192.168.1.20",
+        udp, second, config));
+    CHECK(udp.any_interface && second.listen && config.protection.fec && udp.source == "192.168.1.20");
+
+    AudioChain chain;
+    AudioChainConfig bad;
+    bad.protection.wait_ms = bad.buffer.target_ms;  // a wait as long as the audio held
+    CHECK(!chain.configure(bad));
+    bad = AudioChainConfig{};
+    bad.protection.fec = true;  // parity without a wait
+    CHECK(!chain.configure(bad));
+    bad.protection.wait_ms = 30;
+    bad.protection.fec_payload_type = bad.rtp.payload_type;
+    CHECK(!chain.configure(bad));
+}
+
+static void test_the_sender_of_a_datagram_is_checked() {
+    AudioChain chain;
+    CHECK(chain.configure(AudioChainConfig{}));
+    UdpInput input;
+    UdpInputConfig config;
+    config.listen = true;
+    config.port = 0;
+    config.bind_address = "0.0.0.0";
+    CHECK(!input.open(config));  // all interfaces only when asked for
+    config.bind_address = "8.8.8.8";
+    CHECK(!input.open(config));
+    config.bind_address = "127.0.0.1";
+    config.port = 514;
+    CHECK(!input.open(config));
+    config.port = 0;
+    config.source = "192.168.77.1";  // the sender of this test is another one
+    CHECK(input.open(config));
+    const int sender = ::socket(AF_INET, SOCK_DGRAM, 0);
+    sockaddr_in to{};
+    to.sin_family = AF_INET;
+    to.sin_port = htons(input.port());
+    CHECK(inet_pton(AF_INET, "127.0.0.1", &to.sin_addr) == 1);
+    const auto packet = tone_packet(0);
+    CHECK(::sendto(sender, packet.data(), packet.size(), 0, reinterpret_cast<const sockaddr*>(&to), sizeof(to)) > 0);
+    for (int tries = 0; input.refused_senders() == 0 && tries < 1000; ++tries) {
+        input.poll(chain);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK(input.refused_senders() == 1 && chain.rtp_counters().packets == 0);
+    ::close(sender);
 }
 
 static void test_datagrams_from_a_socket() {
@@ -188,12 +246,58 @@ static void test_datagrams_from_a_socket() {
     CHECK(!input.is_open() && input.poll(chain) == 0);
 }
 
+// Two sockets, the same stream on both; each path loses a different third of the packets.
+static void test_two_paths_through_sockets() {
+    AudioChainConfig chain_config;
+    chain_config.protection.wait_ms = 30;
+    AudioChain chain;
+    CHECK(chain.configure(chain_config));
+    UdpInput inputs[2];
+    sockaddr_in to[2]{};
+    for (int path = 0; path < 2; ++path) {
+        UdpInputConfig config;
+        config.listen = true;
+        config.port = 0;
+        CHECK(inputs[path].open(config));
+        to[path].sin_family = AF_INET;
+        to[path].sin_port = htons(inputs[path].port());
+        CHECK(inet_pton(AF_INET, "127.0.0.1", &to[path].sin_addr) == 1);
+    }
+    const int sender = ::socket(AF_INET, SOCK_DGRAM, 0);
+    std::uint32_t n = 0;
+    check_composite(run(chain, [&](const std::vector<std::uint8_t>& packet) {
+        const std::uint64_t now = std::uint64_t{n} * 10000;
+        for (int path = 0; path < 2; ++path) {
+            if (n > 0 && n % 3 == static_cast<std::uint32_t>(path)) {
+                continue;
+            }
+            ::sendto(sender, packet.data(), packet.size(), 0, reinterpret_cast<const sockaddr*>(&to[path]), sizeof(to[path]));
+            std::size_t taken = 0;
+            for (int tries = 0; taken == 0 && tries < 1000; ++tries) {
+                taken = inputs[path].poll(chain, 32, static_cast<std::size_t>(path), now);
+                if (taken == 0) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+            }
+            CHECK(taken == 1);
+        }
+        chain.poll(now);
+        ++n;
+    }));
+    CHECK(chain.rtp_counters().packets == 100 && chain.rtp_counters().lost == 0);
+    CHECK(chain.protector().counters().lost == 0);
+    CHECK(chain.protector().path_alive(0, std::uint64_t{n} * 10000) && chain.protector().path_alive(1, std::uint64_t{n} * 10000));
+    ::close(sender);
+}
+
 int main() {
     test_packets_become_composite();
     test_a_refused_configuration_changes_nothing();
     test_receiving_and_rendering_in_two_threads();
     test_the_configuration_file();
     test_datagrams_from_a_socket();
+    test_the_sender_of_a_datagram_is_checked();
+    test_two_paths_through_sockets();
     std::printf(failures == 0 ? "OK\n" : "%d failures\n", failures);
     return failures == 0 ? 0 : 1;
 }

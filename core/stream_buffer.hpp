@@ -75,6 +75,21 @@ public:
         integral_ = 0.0;
         correct(0.0);
         counters_ = StreamBufferCounters{};
+        batching_ = false;
+        unmeasured_ = 0;
+    }
+
+    // Between begin_batch() and end_batch() the pushes are taken as one arrival: the fill, which steers the speed, is measured
+    // once, at the end. For packets that are handed over together after having waited, whose fill in between says nothing
+    // about the clock of the source.
+    void begin_batch() { batching_ = true; }
+
+    void end_batch() {
+        batching_ = false;
+        if (playing_ && unmeasured_ > 0) {
+            follow(static_cast<double>(unmeasured_) / config_.sample_rate);
+        }
+        unmeasured_ = 0;
     }
 
     void push(const Frame* frames, std::size_t count) {
@@ -95,6 +110,10 @@ public:
             const std::uint64_t before = index_;
             jump_to_target();
             counters_.dropped += index_ - before;
+            return;
+        }
+        if (batching_) {
+            unmeasured_ += count;
             return;
         }
         follow(static_cast<double>(count) / config_.sample_rate);
@@ -236,6 +255,8 @@ private:
     std::uint32_t fraction_ = 0;  // and its fraction, in parts of 2^32
     std::uint64_t step_ = 1ULL << 32;
     bool playing_ = false;
+    bool batching_ = false;
+    std::uint64_t unmeasured_ = 0;  // frames pushed in the open batch
     double smoothed_ = 0.0;
     double integral_ = 0.0;
     double correction_ = 0.0;
