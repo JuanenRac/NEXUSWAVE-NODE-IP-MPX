@@ -23,3 +23,8 @@ if(UNIX)
   target_compile_definitions(test_audio_chain PRIVATE AUDIO_INPUT_CONF="${CMAKE_CURRENT_SOURCE_DIR}/../config/audio_input.conf")
   add_test(NAME audio_chain COMMAND test_audio_chain)
 endif()
+
+# The common base (copied from NEXUSWAVE-FIRMWARE, see firmware_base.lock) on a simulated node.
+add_executable(test_basics test_basics.cpp)
+target_include_directories(test_basics PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../core/base")
+add_test(NAME basics COMMAND test_basics)

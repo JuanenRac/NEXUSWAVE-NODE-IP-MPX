@@ -28,4 +28,4 @@ Simulated figures (`tests/test_network_input.cpp`): a source 200 ppm fast, 5 ms 
 
 `core/audio_chain.hpp` joins the receiver, the input, the buffer, the rate conversion and the MPX generator, and `core/udp_input.hpp` hands it the datagrams of a UDP socket (settings in `config/audio_input.conf`; off by default). `tests/test_audio_chain.cpp` measures the tone and the pilot in the composite, with the packets handed over directly and through a socket on the loopback.
 
-Not tried on hardware. The RTP packets in the tests are synthetic, the firmware does not start the chain yet (bringing up the network and the analog output depends on the board, which is not decided) and RTP carries no authentication.
+Not tried on hardware. The RTP packets in the tests are synthetic, the firmware starts the chain but has no analog output and RTP carries no authentication.

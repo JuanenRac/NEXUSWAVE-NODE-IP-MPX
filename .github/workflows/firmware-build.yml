@@ -1,10 +1,11 @@
 # NEXUSWAVE-NODE-IP-MPX - Firmware build. Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>. GPL-3.0-or-later.
-# Started by hand only (workflow_dispatch), by the owner, on a commit of main. It builds the ESP32-P4 image in the official ESP-IDF container, without any file of secrets/. ESP32-P4 is a candidate board and the image has never run on one.
+# On a pull request it only checks that the image builds and packs. Started by hand (workflow_dispatch), by the owner on a commit of main, it also attests it. It builds the ESP32-P4 images in the official ESP-IDF container, without any file of secrets/. Two images for the Waveshare ESP32-P4-ETH, one per chip revision family; neither has run on a board.
 # It holds no key, signs nothing and publishes no release: the files, SHA256SUMS and build-manifest.json are one artifact with a build-provenance attestation.
 name: Firmware build (manual)
 
 on:
   workflow_dispatch:
+  pull_request:
 
 permissions:
   contents: read
@@ -22,6 +23,7 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
     steps:
       - name: Only the owner starts a build
+        if: github.event_name == 'workflow_dispatch'
         env:
           ACTOR: ${{ github.actor }}
           OWNER: ${{ github.repository_owner }}
@@ -34,6 +36,7 @@ jobs:
           fetch-depth: 0
 
       - name: Make sure the commit belongs to the main branch
+        if: github.event_name == 'workflow_dispatch'
         run: |
           git merge-base --is-ancestor HEAD refs/remotes/origin/main || { echo "::error::the commit is not part of the main branch; merge it first"; exit 1; }
 
@@ -62,21 +65,28 @@ jobs:
       - name: Make sure no secret file is in the checkout
         run: |
           set -euo pipefail
-          extra="$(find secrets -type f ! -name README.md 2>/dev/null)"
+          extra="$(find . -path "./secrets/*" -type f ! -name README.md)"
           [ -z "$extra" ] || { echo "::error::secrets/ has files: a public image must not be built with them"; exit 1; }
 
-      - name: Build the image in the ESP-IDF container
+      - name: Build the images in the ESP-IDF container
         run: |
-          docker run --rm -v "$PWD":/project -w /project espressif/idf:v5.5.5 \
-            bash -c "idf.py build && idf.py merge-bin -o nexuswave_ip_mpx-complete.bin"
+          docker run --rm -v "$PWD":/project -w /project espressif/idf:v5.5.5 bash -c '
+            set -e
+            idf.py -B build-p4eth -D SDKCONFIG=build-p4eth/sdkconfig build
+            idf.py -B build-p4eth -D SDKCONFIG=build-p4eth/sdkconfig merge-bin -o complete.bin
+            idf.py -B build-p4ethv1 -D SDKCONFIG=build-p4ethv1/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.rev1" build
+            idf.py -B build-p4ethv1 -D SDKCONFIG=build-p4ethv1/sdkconfig merge-bin -o complete.bin'
 
-      - name: Check the version in the image and name the files
+      - name: Check the version in the images and name the files
         run: |
           set -euo pipefail
-          grep -aqF "$VERSION" "build/nexuswave_ip_mpx.bin" || { echo "::error::the image does not carry the version $VERSION"; exit 1; }
           mkdir -p out
-          cp "build/nexuswave_ip_mpx.bin" "out/nexuswave-node-ip-mpx-$VERSION-esp32p4-app.bin"
-          cp "build/nexuswave_ip_mpx-complete.bin" "out/nexuswave-node-ip-mpx-$VERSION-esp32p4-complete.bin"
+          for board in p4eth p4ethv1; do
+            image="build-$board/nexuswave_ip_mpx.bin"
+            grep -aqF "$VERSION" "$image" || { echo "::error::the image of $board does not carry the version $VERSION"; exit 1; }
+            cp "$image" "out/nexuswave-node-ip-mpx-$VERSION-$board-app.bin"
+            cp "build-$board/complete.bin" "out/nexuswave-node-ip-mpx-$VERSION-$board-complete.bin"
+          done
           ls -l out
 
       - name: Upload the image
@@ -141,6 +151,7 @@ jobs:
           { echo "### NEXUSWAVE-NODE-IP-MPX $VERSION (unsigned, not tried on real hardware)"; sed 's/^/- /' files/SHA256SUMS; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Attest the provenance of the files
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
@@ -157,6 +168,7 @@ jobs:
   verify:
     name: Verify the artifact as a stranger would
     needs: [plan, collect]
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
