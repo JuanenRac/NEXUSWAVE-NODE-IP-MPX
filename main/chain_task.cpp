@@ -25,7 +25,9 @@ constexpr std::int64_t kReportUs = 10 * 1000 * 1000;
 struct Chain {
     AudioChain audio;
     UdpInput udp;
+    UdpInput second;  // the second path, when the settings ask for it
     UdpInputConfig udp_config;
+    UdpInputConfig second_config;
     AudioChainConfig config;
 };
 
@@ -36,7 +38,10 @@ void run(void* argument) {
         vTaskDelete(nullptr);
     }
     if (chain.udp_config.listen && !chain.udp.open(chain.udp_config)) ESP_LOGE(kTag, "the audio port could not be opened");
-    ESP_LOGI(kTag, "chain started, output off; audio port %s", chain.udp.is_open() ? "open" : "closed");
+    if (chain.udp_config.listen && chain.second_config.listen && !chain.second.open(chain.second_config))
+        ESP_LOGE(kTag, "the audio port of the second path could not be opened");
+    ESP_LOGI(kTag, "chain started, output off; audio port %s, second path %s", chain.udp.is_open() ? "open" : "closed",
+             chain.second.is_open() ? "open" : "closed");
     std::vector<float> composite(chain.config.mpx.sample_rate / (1000000 / kBlockUs));
     std::int64_t next = esp_timer_get_time();
     std::int64_t report = next;
@@ -44,7 +49,10 @@ void run(void* argument) {
     std::uint32_t blocks = 0;
     std::uint32_t late = 0;
     for (;;) {
-        if (chain.udp.is_open()) chain.udp.poll(chain.audio);
+        const auto arrived = static_cast<std::uint64_t>(esp_timer_get_time());
+        if (chain.udp.is_open()) chain.udp.poll(chain.audio, 32, 0, arrived);
+        if (chain.second.is_open()) chain.second.poll(chain.audio, 32, 1, arrived);
+        chain.audio.poll(arrived);
         const std::int64_t before = esp_timer_get_time();
         chain.audio.render(composite.data(), composite.size());  // no output driver: the samples are dropped here
         const std::int64_t now = esp_timer_get_time();
@@ -80,7 +88,7 @@ void start_audio_chain(const Settings& settings) {
         ESP_LOGE(kTag, "not enough memory for the audio chain");
         return;
     }
-    if (!parse_audio_input_config(audio_input_start, chain->udp_config, chain->config)) {
+    if (!parse_audio_input_config(audio_input_start, chain->udp_config, chain->second_config, chain->config)) {
         ESP_LOGE(kTag, "config/audio_input.conf of this image is not valid: the chain is not started");
         delete chain;
         return;
@@ -88,6 +96,9 @@ void start_audio_chain(const Settings& settings) {
     if (settings.audio_listen == "1") {
         chain->udp_config.listen = true;
         chain->udp_config.bind_address = "0.0.0.0";
+        chain->udp_config.any_interface = true;
+        chain->second_config.bind_address = "0.0.0.0";
+        chain->second_config.any_interface = true;
     }
     if (xTaskCreatePinnedToCore(run, "audio-chain", 12288, chain, 5, nullptr, 1) != pdPASS) {
         ESP_LOGE(kTag, "the audio chain task could not be created");

@@ -16,14 +16,37 @@
 #include <string>
 
 #include "audio_chain.hpp"
+#include "net_policy.hpp"
 
 namespace nexuswave {
 
 struct UdpInputConfig {
     bool listen = false;                   // off by default: no port is opened
-    std::string bind_address = "127.0.0.1";  // address of the interface to listen on; 0.0.0.0 for all of them
-    std::uint16_t port = 5004;             // 0 lets the system choose one
+    std::string bind_address = "127.0.0.1";  // loopback, private or link-local address of the interface to listen on
+    bool any_interface = false;            // must be true to listen on 0.0.0.0
+    std::uint16_t port = 5004;             // 0 lets the system choose one; 1 to 1023 are refused
+    std::string source;                    // the one sender accepted; empty: any sender of a local address
 };
+
+// The number of a dotted IPv4 address; false when the text is not one.
+inline bool ipv4_number(const std::string& text, std::uint32_t& out) {
+    in_addr address{};
+    if (inet_pton(AF_INET, text.c_str(), &address) != 1) {
+        return false;
+    }
+    out = ntohl(address.s_addr);
+    return true;
+}
+
+// The address and the sender of a configuration. Public, multicast and broadcast addresses are refused.
+inline bool udp_addresses_are_safe(const UdpInputConfig& config) {
+    std::uint32_t bind = 0;
+    std::uint32_t source = 0;
+    if (!ipv4_number(config.bind_address, bind) || !(ipv4_is_local_host(bind) || (bind == 0 && config.any_interface))) {
+        return false;
+    }
+    return config.source.empty() || (ipv4_number(config.source, source) && ipv4_is_local_host(source));
+}
 
 class UdpInput {
 public:
@@ -34,14 +57,19 @@ public:
     UdpInput& operator=(const UdpInput&) = delete;
     ~UdpInput() { close(); }
 
-    // False when listening is off, the address is not an IPv4 address or the port cannot be bound.
+    // False when listening is off, an address is not safe, the port is below 1024 or it cannot be bound.
     bool open(const UdpInputConfig& config) {
         close();
         sockaddr_in address{};
         address.sin_family = AF_INET;
         address.sin_port = htons(config.port);
-        if (!config.listen || inet_pton(AF_INET, config.bind_address.c_str(), &address.sin_addr) != 1) {
+        if (!config.listen || !udp_addresses_are_safe(config) || (config.port != 0 && config.port < 1024) ||
+            inet_pton(AF_INET, config.bind_address.c_str(), &address.sin_addr) != 1) {
             return false;
+        }
+        source_ = 0;
+        if (!config.source.empty()) {
+            ipv4_number(config.source, source_);
         }
         socket_ = ::socket(AF_INET, SOCK_DGRAM, 0);
         if (socket_ < 0) {
@@ -68,12 +96,17 @@ public:
     bool is_open() const { return socket_ >= 0; }
     std::uint16_t port() const { return port_; }
     std::uint64_t oversized() const { return oversized_; }
+    std::uint64_t refused_senders() const { return refused_senders_; }
 
     // Hands the waiting datagrams to the chain, at most limit of them, without blocking. Returns how many it took from the socket.
-    std::size_t poll(AudioChain& chain, std::size_t limit = 32) {
+    // path and now_us are handed to the chain: which of the two paths this socket is, and the time of arrival.
+    std::size_t poll(AudioChain& chain, std::size_t limit = 32, std::size_t path = 0, std::uint64_t now_us = 0) {
         std::size_t taken = 0;
         while (socket_ >= 0 && taken < limit) {
-            const auto size = ::recv(socket_, data_.data(), data_.size(), MSG_DONTWAIT);
+            sockaddr_in sender{};
+            socklen_t length = sizeof(sender);
+            const auto size = ::recvfrom(socket_, data_.data(), data_.size(), MSG_DONTWAIT,
+                                         reinterpret_cast<sockaddr*>(&sender), &length);
             if (size < 0) {
                 break;
             }
@@ -83,7 +116,12 @@ public:
                 ++oversized_;
                 continue;
             }
-            chain.on_datagram(data_.data(), static_cast<std::size_t>(size));
+            const std::uint32_t from = ntohl(sender.sin_addr.s_addr);
+            if (source_ != 0 ? from != source_ : !ipv4_is_local_host(from)) {
+                ++refused_senders_;
+                continue;
+            }
+            chain.on_datagram(data_.data(), static_cast<std::size_t>(size), path, now_us);
         }
         return taken;
     }
@@ -92,6 +130,8 @@ private:
     int socket_ = -1;
     std::uint16_t port_ = 0;
     std::uint64_t oversized_ = 0;
+    std::uint64_t refused_senders_ = 0;
+    std::uint32_t source_ = 0;
     std::array<std::uint8_t, kMaxDatagram + 1> data_{};
 };
 
