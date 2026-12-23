@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "ecosystem": "NEXUSWAVE",
   "name": "NEXUSWAVE-NODE-IP-MPX",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "role": "IP audio to stereo MPX and RDS node",
   "stack": "C++17 / ESP-IDF",
   "technologies": [
@@ -18,7 +18,7 @@
   "hardware_bound": true,
   "family": "Nodes",
   "parent": null,
-  "native_version": "0.0.2",
+  "native_version": "0.0.3",
   "build": "cmake -S tests -B build/tests && cmake --build build/tests && ctest --test-dir build/tests",
   "notes": "Skeleton with a clock drift buffer tried only in simulation. Nothing has been tried on real hardware."
 }

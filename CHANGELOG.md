@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.0.3] - Audio over IP receive chain and node firmware
+
 - README in eight languages brought up to date with what is on `main`, generated from NEXUSWAVE-DOCS.
 
 ### Added
