@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <functional>
 #include <string>
 
 #include "node_config.hpp"
@@ -22,6 +23,15 @@ public:
     virtual std::string revert() = 0;
     virtual void reboot() = 0;
 };
+
+// The commands of one kind of node, offered the lines that the base does not know. True when the line was theirs; the
+// answer may be empty. A node sets them before the console starts.
+using NodeCommands = std::function<bool(const std::string& line, std::string& answer)>;
+
+inline NodeCommands& node_commands() {
+    static NodeCommands commands;
+    return commands;
+}
 
 inline const char* console_help() {
     return "show | status | set <key> [value] | update github | revert | reboot | help";
@@ -53,6 +63,8 @@ inline std::string run_command(const std::string& line, ConfigStore& config, Con
         if (!next.set(key, value)) return "not accepted: unknown key or value not allowed";
         return config.save(next) ? "saved; used from the next start" : "could not be saved";
     }
+    std::string own;
+    if (node_commands() && node_commands()(text, own)) return own;
     return std::string("unknown command; ") + console_help();
 }
 

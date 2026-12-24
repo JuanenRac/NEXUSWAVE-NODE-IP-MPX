@@ -18,7 +18,7 @@
     "components/nexuswave_platform/nexuswave_platform.cpp": "4de18c412240d3574c9f1d4c1c41a020b5b9bb8ffc563fda267e08a1c59a3a66",
     "tests/test_basics.cpp": "f88b792f8e66c2b0c557da76b012f2dcb38ac2470317f9e5c098783da51d0757",
     "tests/update_vectors.hpp": "a47295c732a44366ae0130b4cb062e5add8172d242045ec5f5d45bb08182a818",
-    "core/base/console.hpp": "0d53b365d45a7e05f5721bd35a881686d99c7d96c974da03a92dbe711d592a42",
+    "core/base/console.hpp": "58881d6714f4d2510ebc7273e00a91ca44eae5139d51c0b9af1f8858c45c0f20",
     "components/nexuswave_platform/Kconfig": "7a67617b81d47baff032a07fc6b3279a89228edb189e47b2729dbc3327b9f13f",
     "components/nexuswave_platform/board_p4_eth.hpp": "c8802b4803b78144cbfd46718e4883a77b9e9f086c4d12a82f0fbfb5ddf52475",
     "components/nexuswave_platform/network.cpp": "bfe7ba590a15077ead7565047cb743482a02bce16d7787e51d9d3f74da9ba6a1",
