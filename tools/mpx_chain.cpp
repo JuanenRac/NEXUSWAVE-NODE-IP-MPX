@@ -566,9 +566,11 @@ int main(int argc, char** argv) {
         if (!link_password_path.empty() && !read_text(link_password_path, password)) {
             return fail("cannot read " + link_password_path);
         }
+        // The password is one line of its file.
+        password.erase(password.find_last_not_of(" \t\r\n") + 1);
         const std::string node_id = link["node_id"];
         broker = std::make_unique<nexuswave::LoopbackMqtt>(
-            nexuswave::LoopbackMqtt::Settings{static_cast<std::uint16_t>(port), node_id, link["user"], trimmed(password),
+            nexuswave::LoopbackMqtt::Settings{static_cast<std::uint16_t>(port), node_id, link["user"], password,
                                               "nexuswave/" + node_id + "/node/command"},
             [&node, uptime, wall] {
                 std::fprintf(stderr, "mpx_chain: linked to the MQTT broker of this computer\n");

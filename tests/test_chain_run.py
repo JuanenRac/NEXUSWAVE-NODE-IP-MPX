@@ -193,7 +193,8 @@ class ChainRunTest(unittest.TestCase):
             self.assertIn("(order rds.apply): pi=C201 ps=\"EDITADA\" radiotext=\"Texto editado en Studio\"", done.stderr)
             self.assertEqual(kept.read_text(encoding="utf-8"), settings)
             self.assertIn(b"ip-mpx-sim", broker.connect)
-            self.assertIn(b"made-up-for-this-test", broker.connect)
+            # The password ends the packet: without the end of line of its file.
+            self.assertTrue(broker.connect.endswith(text("made-up-for-this-test")), broker.connect)
             self.assertEqual(broker.subscribed, "nexuswave/ip-mpx-sim/node/command")
             results = [message["result"] for topic, message in broker.published if topic.endswith("/command/result")]
             self.assertEqual(results, ["ack", "done"])
