@@ -37,7 +37,7 @@ sudo python3 "$c/deploy/install_chain.py" --link-studio --apply
 sudo systemctl start nexuswave-chain
 ```
 
-The first command runs a broker of its own (`nexuswave-broker`, on 127.0.0.1:18883 only, one account for the server and
+The first command runs a broker of its own (`nexuswave-broker`, on 127.0.0.1:18885 only, one account for the server and
 one for the chain, started with the computer), writes the MQTT settings of the server when it has none (a server already
 set to a broker is left alone and nothing is changed) and restarts the server. While the chain runs, Studio lists the node
 `ip-mpx-sim`: choose it in the RDS editor and send. The chain checks the settings with the rules of the DSP library,

@@ -127,7 +127,7 @@ class InstallerTest(unittest.TestCase):
     def test_the_server_is_linked_only_when_it_has_no_broker(self):
         empty = "PORT=1\nNEXUSWAVE_MQTT_URL=\nNEXUSWAVE_MQTT_USERNAME=\nNEXUSWAVE_MQTT_PASSWORD_FILE=\n"
         linked = install_chain.server_settings_with_link(empty)
-        self.assertIn("NEXUSWAVE_MQTT_URL=mqtt://127.0.0.1:18883\n", linked)
+        self.assertIn("NEXUSWAVE_MQTT_URL=mqtt://127.0.0.1:18885\n", linked)
         self.assertEqual(install_chain.server_settings_with_link(linked), linked)
         self.assertEqual(linked.count("NEXUSWAVE_MQTT_URL="), 1)
         undone = install_chain.server_settings_without_link(linked)
@@ -137,6 +137,23 @@ class InstallerTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             install_chain.server_settings_with_link(other)
         self.assertEqual(install_chain.server_settings_without_link(other), other)
+
+    def test_the_link_written_by_an_earlier_version_is_moved_and_taken_away(self):
+        earlier = ("NEXUSWAVE_MQTT_URL=mqtt://127.0.0.1:18883\nNEXUSWAVE_MQTT_USERNAME=nexuswave-server\n"
+                   "NEXUSWAVE_MQTT_PASSWORD_FILE=/opt/nexuswave/etc/mqtt.password\n")
+        self.assertIn("NEXUSWAVE_MQTT_URL=mqtt://127.0.0.1:18885\n", install_chain.server_settings_with_link(earlier))
+        self.assertIn("NEXUSWAVE_MQTT_URL=\n", install_chain.server_settings_without_link(earlier))
+        # The same address with another account is the broker of other software: left as it is.
+        foreign = earlier.replace("nexuswave-server", "armor")
+        with self.assertRaises(ValueError):
+            install_chain.server_settings_with_link(foreign)
+        self.assertEqual(install_chain.server_settings_without_link(foreign), foreign)
+
+    def test_a_port_held_by_another_program_is_seen(self):
+        with socket.socket() as held:
+            held.bind(("127.0.0.1", 0))
+            held.listen()
+            self.assertFalse(install_chain.port_is_free(held.getsockname()[1]))
 
     def test_nothing_is_switched_on_as_it_is_delivered(self):
         settings = (ROOT / "config" / "chain_run.conf").read_text(encoding="utf-8").splitlines()

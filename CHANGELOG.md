@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- `deploy/install_chain.py --link-studio`: its broker now listens on 127.0.0.1:18885 (18883 is used by other software that may share the computer), and nothing is changed when the port is taken. A link made by an earlier version is moved to the new port.
 - Network audio input: a PTPv2 follower in software, a link offset, RTCP receiver reports, announced descriptions (SAP), two paths of a duplicated stream, and switches for all of them in the serial port and the web panel (empty as delivered). Fades of 1 ms when the buffer runs dry or starts again, which leaves far fewer clipped samples at those points (in simulation; not none). Software timestamps: not the accuracy of hardware PTP. Host tests and the loopback only, not on a board or with AES67 equipment.
 - Firmware base updated: readings and alarms of the node over MQTT and in the web panel (see NEXUSWAVE-FIRMWARE).
 - Network audio input, toward AES67 (without PTP): multicast groups of 239.0.0.0/8 (switch `multicast`, off), a reader of SDP descriptions (`mpx_chain --sdp`), streams of up to 8 channels of which the first two are played, and the interarrival jitter of the arrivals (switch `jitter_stats`). Tried on the loopback and in host tests, not with AES67 equipment or on a board.

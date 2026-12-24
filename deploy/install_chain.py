@@ -26,6 +26,7 @@ import json
 import os
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -41,8 +42,11 @@ DROP_IN = Path("/etc/systemd/system/nexuswave-chain.service.d/link.conf")
 ETC = Path("/etc/nexuswave-chain")
 BROKER = "nexuswave-broker"
 BROKER_UNIT = Path("/etc/systemd/system/nexuswave-broker.service")
-BROKER_PORT = 18883
+# A port of its own: 1883, 8883 and 18883 are used by brokers of other software that may share the computer.
+BROKER_PORT = 18885
 BROKER_URL = f"mqtt://127.0.0.1:{BROKER_PORT}"
+# The port of an earlier version of this script: what it wrote with it is still recognised as its own.
+EARLIER_BROKER_URL = "mqtt://127.0.0.1:18883"
 NODE_ID = "ip-mpx-sim"
 SERVER_USER = "nexuswave-server"
 SERVER_ETC = Path("/opt/nexuswave/etc")
@@ -245,6 +249,22 @@ def check(wait_s: int = 60) -> bool:
     return good
 
 
+def ours(present: dict[str, str]) -> bool:
+    """True for the MQTT settings an earlier version of --link-studio wrote: its address and its account."""
+    return (present.get("NEXUSWAVE_MQTT_URL", "").strip() == EARLIER_BROKER_URL
+            and present.get("NEXUSWAVE_MQTT_USERNAME", "").strip() == SERVER_USER)
+
+
+def port_is_free(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
+
+
 def server_settings_with_link(text: str) -> str:
     """server.env with the MQTT settings of the broker of this computer. Refuses to replace those of another one."""
     wanted = {"NEXUSWAVE_MQTT_URL": BROKER_URL, "NEXUSWAVE_MQTT_USERNAME": SERVER_USER,
@@ -252,7 +272,7 @@ def server_settings_with_link(text: str) -> str:
     lines = text.splitlines()
     present = dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("#"))
     address = present.get("NEXUSWAVE_MQTT_URL", "").strip()
-    if address and address != BROKER_URL:
+    if address and address != BROKER_URL and not ours(present):
         raise ValueError("the server is already set to another MQTT broker")
     kept = [line for line in lines if line.split("=", 1)[0] not in wanted]
     return "\n".join(kept + [f"{key}={value}" for key, value in wanted.items()]) + "\n"
@@ -261,7 +281,8 @@ def server_settings_with_link(text: str) -> str:
 def server_settings_without_link(text: str) -> str:
     """server.env with the MQTT settings emptied, only when they are the ones of --link-studio."""
     lines = text.splitlines()
-    if f"NEXUSWAVE_MQTT_URL={BROKER_URL}" not in lines:
+    present = dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("#"))
+    if present.get("NEXUSWAVE_MQTT_URL", "").strip() != BROKER_URL and not ours(present):
         return text
     names = ("NEXUSWAVE_MQTT_URL", "NEXUSWAVE_MQTT_USERNAME", "NEXUSWAVE_MQTT_PASSWORD_FILE", "NEXUSWAVE_MQTT_CA_FILE")
     return "\n".join(line.split("=", 1)[0] + "=" if line.split("=", 1)[0] in names else line for line in lines) + "\n"
@@ -275,6 +296,13 @@ def private_file(path: Path, text: str, group: str | None = None) -> None:
     if group is not None:
         shutil.chown(path, "root", group)
         path.chmod(0o640)
+
+
+def read(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return ""
 
 
 def link_studio() -> int:
@@ -294,6 +322,12 @@ def link_studio() -> int:
         after = server_settings_with_link(before)
     except ValueError as refusal:
         say(f"{refusal}: nothing was changed")
+        return 1
+    # A broker of this script that already listens there is the one being renewed.
+    listening = BROKER_UNIT.is_file() and f"listener {BROKER_PORT} " in read(ETC / "mosquitto.conf") and \
+        subprocess.run(["systemctl", "is-active", "-q", BROKER], check=False).returncode == 0
+    if not listening and not port_is_free(BROKER_PORT):
+        say(f"port 127.0.0.1:{BROKER_PORT} is taken by another program: nothing was changed")
         return 1
     ETC.mkdir(parents=True, exist_ok=True)
     ETC.chmod(0o755)
