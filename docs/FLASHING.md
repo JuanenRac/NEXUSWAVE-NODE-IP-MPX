@@ -64,14 +64,13 @@ The audio port is closed until `set audio_listen 1` and `reboot` (UDP 5004, RTP 
 
 Both ways are off until they are switched on from the serial console, and both take only an image signed with the key of the maintainer and with a newer version. Sign the application image (`...-app.bin`, not the complete one) on the computer of the maintainer with the signing tool of NEXUSWAVE-FIRMWARE: `node tools/sign_firmware.mjs --key /path/outside/update_signing_ed25519.pem <image>-app.bin`.
 
-**Direct package.** `set update_direct 1` and `reboot`; the node opens port 80:
+**Direct package.** The node takes it through its web panel: over HTTPS and only after signing in. On the serial console set `panel password <secret>`, `set web_panel 1`, `set update_direct 1` and `reboot`. Then either open `https://<address>/`, sign in and choose the image and its `.sig.json` under Update, or send it from the computer of the maintainer with the script of NEXUSWAVE-FIRMWARE:
 
 ```
-curl http://<address>/status
-curl --data-binary @<image>-app.bin -H "X-Update-Signature: $(cat <image>-app.bin.sig.json)" http://<address>/update
+python tools/send_update.py --host <address> --fingerprint <certificate_sha256 of `panel show`> --image <image>-app.bin
 ```
 
-The port is plain HTTP with no password: switch it on only on a network you trust.
+The script sends nothing unless the certificate has that fingerprint, and asks for the password (or reads `NEXUSWAVE_PANEL_PASSWORD`).
 
 **GitHub.** `set update_github 1` and `reboot`; the node looks at the latest release of its repository one minute after it has an address and then every few hours. The command `update github` looks at once. No release carries these images yet.
 

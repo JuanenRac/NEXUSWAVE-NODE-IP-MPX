@@ -1,4 +1,4 @@
-// NEXUSWAVE-FIRMWARE - what the web panel of a node answers: sign in, status, settings, pin map and restart.
+// NEXUSWAVE-FIRMWARE - what the web panel of a node answers: sign in, status, settings, pin map, update and restart.
 // Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>. GPL-3.0-or-later.
 //
 // Nothing here opens a port: the platform hands over each request and serves it over HTTPS. Without a password on the
@@ -17,6 +17,7 @@
 #include "json.hpp"
 #include "node_config.hpp"
 #include "password.hpp"
+#include "updater.hpp"
 
 namespace nexuswave {
 
@@ -27,6 +28,9 @@ constexpr unsigned kFreeFailures = 5;
 constexpr std::uint64_t kFirstLockMs = 30000;
 constexpr std::uint64_t kLongestLockMs = 300000;
 constexpr const char* kSessionCookie = "nxs";
+// Settings the panel shows and does not change. Whoever could change the address of the broker here would receive the
+// password the node signs in with, so it is changed on the serial port only.
+constexpr const char* kSerialOnlyKey = "mqtt_uri";
 
 // Where the record of the password is kept.
 class PanelStore {
@@ -88,6 +92,27 @@ inline std::string cookie_value(const std::string& header, const std::string& na
 class WebPanel {
 public:
     WebPanel(ConfigStore& config, PanelStore& store, PanelHost& host) : config_(config), store_(store), host_(host) {}
+
+    // Whether this request may send an image. It is asked before the body is read: only on 200 does the platform hand
+    // the body to the updater, which checks the signature, the version and that update_direct is on.
+    PanelResponse may_upload(const PanelRequest& head, std::uint64_t now_ms) {
+        if (head.method != "POST") return error(405, "method");
+        // Not a type a page of another site can send without asking first.
+        if (head.content_type.compare(0, 24, "application/octet-stream") != 0) return error(415, "type");
+        const std::string record = store_.load();
+        if (record.empty()) return error(403, "no_password");
+        Session* session = find(head.cookie, record, now_ms);
+        if (session == nullptr) return error(401, "sign_in");
+        session->seen_ms = now_ms;
+        if (!host_.may_restart()) return error(409, "not_now");
+        return ok("{}");
+    }
+
+    // What the panel says about the result of an update.
+    static PanelResponse upload_answer(UpdateResult result) {
+        if (result == UpdateResult::kOk) return ok("{}");
+        return PanelResponse{403, "{\"error\":\"update_refused\",\"reason\":" + json_string(update_result_name(result)) + "}", {}};
+    }
 
     PanelResponse handle(const PanelRequest& request, std::uint64_t now_ms) {
         const bool post = request.method == "POST";
@@ -223,7 +248,7 @@ private:
             out += (first ? "" : ",") + json_string(item.first) + ":" + json_string(item.second);
             first = false;
         }
-        return out + "},\"revision\":" + std::to_string(config_.revision()) + "}";
+        return out + "},\"serial_only\":[" + json_string(kSerialOnlyKey) + "],\"revision\":" + std::to_string(config_.revision()) + "}";
     }
 
     // One setting at a time, checked as on the serial port; it is used from the next start.
@@ -233,6 +258,7 @@ private:
         const std::string* key = root.string_of("key");
         const std::string* value = root.string_of("value");
         if (key == nullptr || value == nullptr) return error(400, "request");
+        if (*key == kSerialOnlyKey) return error(403, "serial_only");
         Settings next = config_.settings();
         if (!next.set(*key, *value)) return error(400, "not_accepted");
         if (!config_.save(next)) return error(500, "not_saved");
