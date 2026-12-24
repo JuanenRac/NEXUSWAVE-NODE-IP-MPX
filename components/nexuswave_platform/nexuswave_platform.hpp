@@ -10,6 +10,7 @@
 #include "esp_http_client.h"
 #include "esp_ota_ops.h"
 #include "node_config.hpp"
+#include "node_link.hpp"
 #include "release_source.hpp"
 #include "updater.hpp"
 
@@ -52,8 +53,9 @@ private:
     esp_http_client_handle_t client_ = nullptr;
 };
 
-// Loads (or first saves) the settings, starts the network, keeps or rolls back a new image and starts the services.
+// Loads (or first saves) the settings, starts the network, keeps or rolls back a new image and starts the services and
+// the MQTT link. app is what this kind of node adds to the link; it must live as long as the node.
 // Returns the settings of this start; they stay valid as long as the node runs.
-const Settings& start_node(const char* component, const Settings& first_settings = Settings{});
+const Settings& start_node(const char* component, const Settings& first_settings = Settings{}, NodeApp* app = nullptr);
 
 }  // namespace nexuswave::esp

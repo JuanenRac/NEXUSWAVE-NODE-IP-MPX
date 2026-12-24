@@ -1,0 +1,241 @@
+// NEXUSWAVE-FIRMWARE - what a node says over MQTT and how it takes the orders of the server.
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>. GPL-3.0-or-later.
+//
+// Nothing here opens a connection: the platform gives a LinkClient, hands over what arrives and calls tick().
+// An order is carried out only when its topic, its envelope, its destination, its time limit and its name pass, and
+// only once. No order of this file switches RF on; a node that cannot carry one out refuses it.
+
+#pragma once
+
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "health.hpp"
+#include "identity.hpp"
+#include "json.hpp"
+#include "topic.hpp"
+
+namespace nexuswave {
+
+constexpr const char* kServerSource = "nexuswave-server";
+constexpr const char* kSchemaVersion = "0.0.1";
+constexpr std::size_t kMaxOrderBytes = 20 * 1024;
+constexpr std::uint64_t kHeartbeatMs = 10000;
+constexpr std::uint64_t kHealthMs = 30000;
+
+// The MQTT client of the platform. True when the message was handed to it.
+class LinkClient {
+public:
+    virtual ~LinkClient() = default;
+    virtual bool publish(const std::string& topic, const std::string& payload, int qos, bool retain) = 0;
+};
+
+struct NodeOrder {
+    std::string request_id;
+    std::string name;
+    std::uint64_t expires_ms = 0;  // milliseconds since 1970
+    const Json* arguments = nullptr;  // an object, or nullptr
+};
+
+struct NodeAnswer {
+    std::string result;  // "ack", "nack", "done" or "failed"
+    std::string reason;  // empty: none
+};
+
+// What one kind of node adds to the common link.
+class NodeApp {
+public:
+    virtual ~NodeApp() = default;
+    // The orders of its own that it takes, for the capabilities report.
+    virtual std::vector<std::string> capabilities() { return {}; }
+    // What the node cannot do at present, for the health report.
+    virtual std::vector<std::string> health_messages() { return {}; }
+    // False when the order is not one of the node's own. The order has passed every common check.
+    virtual bool handle(const NodeOrder&, std::vector<NodeAnswer>&) { return false; }
+    // False while a restart would cut something that must be stopped first.
+    virtual bool may_restart() { return true; }
+};
+
+// A node whose own function is not there yet: the common orders only, and its health report says what is missing.
+class NodeWithout : public NodeApp {
+public:
+    explicit NodeWithout(const char* missing) : missing_(missing) {}
+    std::vector<std::string> health_messages() override { return {missing_}; }
+
+private:
+    const char* missing_;
+};
+
+// The node ids the server takes: lower case letters, digits and hyphens, up to 63, not starting with a hyphen.
+inline bool link_node_id_is_valid(const std::string& id) {
+    return !id.empty() && id.size() <= 63 && id.front() != '-' &&
+           id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") == std::string::npos;
+}
+
+inline bool token_is_valid(const std::string& text) {
+    return !text.empty() && text.size() <= 64 &&
+           text.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") == std::string::npos;
+}
+
+enum class OrderOutcome {
+    kIgnored,   // not an order for this node: nothing was done and nothing was said
+    kRefused,   // answered with nack
+    kHandled,   // answered
+    kRepeated,  // seen before: the same answers were sent again, nothing was done again
+};
+
+// on_message() belongs to one thread; tick() and on_connected() may run on another.
+class NodeLink {
+public:
+    NodeLink(std::string node_id, LinkClient& client, NodeApp& app) : node_id_(std::move(node_id)), client_(client), app_(app) {}
+
+    std::string command_topic() const { return topic(node_id_, "node.command"); }
+
+    void set_health(Health health) { health_ = health; }
+
+    // Sent on every connection, so that the server lists the node and knows what it takes.
+    void on_connected(std::uint64_t uptime_ms, std::optional<std::uint64_t> now_ms) {
+        std::string list = "\"identify\",\"restart\"";
+        for (const std::string& name : app_.capabilities()) list += "," + json_string(name);
+        envelope("node.capabilities.report", "{\"node_id\":" + json_string(node_id_) + ",\"capabilities\":[" + list + "]}",
+                 uptime_ms, now_ms);
+        heartbeat(uptime_ms, now_ms);
+        health(uptime_ms, now_ms);
+    }
+
+    // To be called about once a second while connected.
+    void tick(std::uint64_t uptime_ms, std::optional<std::uint64_t> now_ms) {
+        if (uptime_ms - heartbeat_ms_ >= kHeartbeatMs) heartbeat(uptime_ms, now_ms);
+        if (uptime_ms - health_ms_ >= kHealthMs) health(uptime_ms, now_ms);
+    }
+
+    OrderOutcome on_message(const std::string& where, const std::string& data, bool retained, std::uint64_t uptime_ms,
+                            std::optional<std::uint64_t> now_ms) {
+        // A retained message is the past, not an order.
+        if (retained || where != command_topic() || data.size() > kMaxOrderBytes) return OrderOutcome::kIgnored;
+        Json root;
+        if (!parse_json(data, root) || root.type != Json::Type::kObject) return OrderOutcome::kIgnored;
+        const std::string* version = root.string_of("schema_version");
+        const std::string* type = root.string_of("msg_type");
+        const std::string* source = root.string_of("source");
+        const std::string* destination = root.string_of("destination");
+        const Json* payload = root.member("payload");
+        if (version == nullptr || *version != kSchemaVersion || type == nullptr || *type != "node.command" || source == nullptr ||
+            *source != kServerSource || destination == nullptr || *destination != node_id_ || payload == nullptr ||
+            payload->type != Json::Type::kObject) {
+            return OrderOutcome::kIgnored;
+        }
+        const std::string* request = payload->string_of("request_id");
+        if (request == nullptr || !token_is_valid(*request)) return OrderOutcome::kIgnored;  // nothing to answer to
+        for (const Seen& seen : seen_) {
+            if (seen.request_id != *request) continue;
+            answer(*request, seen.answers, uptime_ms, now_ms);
+            return OrderOutcome::kRepeated;
+        }
+        std::vector<NodeAnswer> answers;
+        const OrderOutcome outcome = decide(*payload, *request, now_ms, answers);
+        seen_[next_] = Seen{*request, answers};
+        next_ = (next_ + 1) % seen_.size();
+        answer(*request, answers, uptime_ms, now_ms);
+        return outcome;
+    }
+
+    // True once after an accepted restart order; the platform restarts after the answers have left.
+    bool take_restart() { return restart_.exchange(false); }
+
+private:
+    struct Seen {
+        std::string request_id;
+        std::vector<NodeAnswer> answers;
+    };
+
+    OrderOutcome decide(const Json& payload, const std::string& request, std::optional<std::uint64_t> now_ms,
+                        std::vector<NodeAnswer>& answers) {
+        const auto refuse = [&answers](const char* reason) {
+            answers = {{"nack", reason}};
+            return OrderOutcome::kRefused;
+        };
+        const std::string* name = payload.string_of("name");
+        const Json* expires = payload.member("expires_ms");
+        const Json* arguments = payload.member("arguments");
+        const std::optional<std::uint64_t> limit = expires == nullptr ? std::nullopt : expires->whole();
+        if (name == nullptr || !token_is_valid(*name) || !limit.has_value() ||
+            (arguments != nullptr && arguments->type != Json::Type::kObject)) {
+            return refuse("invalid_order");
+        }
+        for (const auto& item : payload.members) {
+            if (item.first != "request_id" && item.first != "name" && item.first != "expires_ms" && item.first != "arguments") {
+                return refuse("invalid_order");
+            }
+        }
+        if (now_ms.has_value() && *now_ms >= *limit) return refuse("expired");
+        // Without a clock the age of an order is not known: never enough for one that would switch RF on.
+        if (!now_ms.has_value() && *name == "transmitter.start") return refuse("no_clock");
+        if (*name == "identify") {
+            answers = {{"done", ""}};
+            return OrderOutcome::kHandled;
+        }
+        if (*name == "restart") {
+            if (!app_.may_restart()) return refuse("not_now");
+            restart_ = true;
+            answers = {{"ack", ""}, {"done", ""}};
+            return OrderOutcome::kHandled;
+        }
+        const NodeOrder order{request, *name, *limit, arguments};
+        if (!app_.handle(order, answers) || answers.empty()) return refuse("unsupported_order");
+        return answers.front().result == "nack" ? OrderOutcome::kRefused : OrderOutcome::kHandled;
+    }
+
+    void answer(const std::string& request, const std::vector<NodeAnswer>& answers, std::uint64_t uptime_ms,
+                std::optional<std::uint64_t> now_ms) {
+        for (const NodeAnswer& item : answers) {
+            const std::string reason = item.reason.empty() ? "" : ",\"reason\":" + json_string(item.reason);
+            envelope("node.command.result", "{\"request_id\":" + json_string(request) + reason + "}", uptime_ms, now_ms,
+                     ",\"correlation_id\":" + json_string(request) + ",\"result\":" + json_string(item.result));
+        }
+    }
+
+    void heartbeat(std::uint64_t uptime_ms, std::optional<std::uint64_t> now_ms) {
+        heartbeat_ms_ = uptime_ms;
+        envelope("state.heartbeat", "{}", uptime_ms, now_ms);
+    }
+
+    void health(std::uint64_t uptime_ms, std::optional<std::uint64_t> now_ms) {
+        health_ms_ = uptime_ms;
+        std::string messages;
+        for (const std::string& text : app_.health_messages()) messages += (messages.empty() ? "" : ",") + json_string(text);
+        envelope("node.health.report",
+                 "{\"node_id\":" + json_string(node_id_) + ",\"status\":\"" + health_name(health_) +
+                     "\",\"uptime_s\":" + std::to_string(uptime_ms / 1000) + ",\"messages\":[" + messages + "]}",
+                 uptime_ms, now_ms);
+    }
+
+    // The channel of a message type is the type itself, except that dots are levels of the topic.
+    void envelope(const std::string& type, const std::string& payload, std::uint64_t uptime_ms, std::optional<std::uint64_t> now_ms,
+                  const std::string& more = {}) {
+        const std::string id = node_id_ + "-" + std::to_string(uptime_ms) + "-" + std::to_string(++sent_);
+        const std::string message = std::string("{\"schema_version\":\"") + kSchemaVersion + "\",\"msg_type\":\"" + type +
+                                    "\",\"msg_id\":\"" + id + "\",\"timestamp_ms\":" + std::to_string(now_ms.value_or(uptime_ms)) +
+                                    ",\"source\":" + json_string(node_id_) + ",\"payload\":" + payload + more + "}";
+        const std::string where = topic(node_id_, type);
+        if (!where.empty()) client_.publish(where, message, 1, false);
+    }
+
+    const std::string node_id_;
+    LinkClient& client_;
+    NodeApp& app_;
+    std::array<Seen, 32> seen_{};
+    std::size_t next_ = 0;
+    std::atomic<std::uint64_t> heartbeat_ms_{0};
+    std::atomic<std::uint64_t> health_ms_{0};
+    std::atomic<std::uint32_t> sent_{0};
+    std::atomic<Health> health_{Health::kOk};
+    std::atomic<bool> restart_{false};
+};
+
+}  // namespace nexuswave
