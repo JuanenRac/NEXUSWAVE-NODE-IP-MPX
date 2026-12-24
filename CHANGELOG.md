@@ -17,6 +17,7 @@
 - Common base of the nodes, copied from NEXUSWAVE-FIRMWARE: a node can add its own commands to the serial console.
 - The project manifest and the texts of the README files (eight languages) describe what the repository does today in place of calling it a skeleton.
 - README (eight languages): the quick facts give the number of automated tests. The list of repositories includes NEXUSWAVE-IOS.
+- README (eight languages): the RDS settings sent from Studio, the chain on a computer and the number of automated tests.
 
 ## [0.0.3] - Audio over IP receive chain and node firmware
 

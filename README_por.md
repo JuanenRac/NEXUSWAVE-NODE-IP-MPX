@@ -35,13 +35,13 @@ GPL-3.0-or-later - see LICENSE
 
 | | |
 |---|---|
-| Testes | 22 (`ctest`, `unittest`) |
+| Testes | 34 (`ctest`, `unittest`) |
 
 ## Resumo
 
 O NEXUSWAVE é uma plataforma modular de nós, subsistemas e ferramentas para gerar, processar, distribuir, supervisionar e controlar a radiodifusão FM analógica. Trabalha com MPX em banda base; não gera nem amplifica RF.
 
-O primeiro nó do ecossistema: recebe áudio por IP, processa-o e entrega MPX estéreo com RDS numa saída analógica. Não gera nem amplifica RF. O hardware não está decidido e o firmware nunca correu numa placa. Hoje tem, experimentado apenas em simulação num PC: o descodificador de pacotes de áudio RTP (L16 e L24), a entrada de áudio de rede com um buffer que acompanha o desvio do relógio, uma cópia bloqueada da biblioteca AUDIO-DSP e o publicador do estado da cadeia de áudio por MQTT, com o estado real do limitador de picos e o nível medido. Pode juntar dois caminhos de rede que transportam o mesmo fluxo, repor a ordem dos pacotes atrasados e reconstruir os perdidos a partir da paridade (desligado por predefinição), e recusa definições de rede inseguras; experimentado apenas numa simulação com semente fixa. Para a placa Waveshare ESP32-P4-ETH o seu firmware tem ainda a rede, as definições pela porta série e as atualizações assinadas (de um pacote ou do GitHub, ambas desligadas por predefinição); não foi executado na placa.
+O primeiro nó do ecossistema: recebe áudio por IP, processa-o e entrega MPX estéreo com RDS numa saída analógica. Não gera nem amplifica RF. O hardware não está decidido e o firmware nunca correu numa placa. Hoje tem, experimentado apenas em simulação num PC: o descodificador de pacotes de áudio RTP (L16 e L24), a entrada de áudio de rede com um buffer que acompanha o desvio do relógio, uma cópia bloqueada da biblioteca AUDIO-DSP e o publicador do estado da cadeia de áudio por MQTT, com o estado real do limitador de picos e o nível medido. O nó e a cadeia num computador aceitam as definições RDS enviadas pelo NEXUSWAVE-STUDIO (a ordem rds.apply) e aplicam-nas no modulador; experimentado com testes no PC e dobles, não numa placa. A cadeia completa pode também correr num computador, simulada de origem e sem emissor. Pode juntar dois caminhos de rede que transportam o mesmo fluxo, repor a ordem dos pacotes atrasados e reconstruir os perdidos a partir da paridade (desligado por predefinição), e recusa definições de rede inseguras; experimentado apenas numa simulação com semente fixa. Para a placa Waveshare ESP32-P4-ETH o seu firmware tem ainda a rede, as definições pela porta série e as atualizações assinadas (de um pacote ou do GitHub, ambas desligadas por predefinição); não foi executado na placa.
 
 ## Capturas de ecrã
 

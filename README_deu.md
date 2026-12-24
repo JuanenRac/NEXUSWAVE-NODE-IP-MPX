@@ -35,13 +35,13 @@ GPL-3.0-or-later - see LICENSE
 
 | | |
 |---|---|
-| Tests | 22 (`ctest`, `unittest`) |
+| Tests | 34 (`ctest`, `unittest`) |
 
 ## Überblick
 
 NEXUSWAVE ist eine modulare Plattform aus Knoten, Teilsystemen und Werkzeugen, um analogen UKW-Rundfunk zu erzeugen, zu verarbeiten, zu verteilen, zu überwachen und zu steuern. Sie arbeitet mit MPX im Basisband; sie erzeugt und verstärkt kein HF-Signal.
 
-Der erste Knoten des Ökosystems: Er empfängt Audio über IP, verarbeitet es und gibt Stereo-MPX mit RDS an einem analogen Ausgang aus. Er erzeugt und verstärkt kein HF-Signal. Die Hardware ist nicht festgelegt, die Firmware lief noch auf keiner Platine. Heute gibt es, nur in der Simulation am PC erprobt: den Decoder für RTP-Audiopakete (L16 und L24), den Audioeingang aus dem Netzwerk mit einem Puffer, der der Taktabweichung folgt, eine gesperrte Kopie der Bibliothek AUDIO-DSP und den Herausgeber des Zustands der Audiokette über MQTT, mit dem tatsächlichen Zustand des Spitzenbegrenzers und dem gemessenen Pegel. Sie kann zwei Netzwerkpfade mit demselben Datenstrom zusammenführen, verspätete Pakete wieder einordnen und verlorene aus Paritätsdaten wiederherstellen (standardmäßig aus) und weist unsichere Netzwerkeinstellungen ab; nur in einer Simulation mit festem Startwert erprobt. Für die Platine Waveshare ESP32-P4-ETH enthält die Firmware außerdem das Netzwerk, die Einstellungen über den seriellen Anschluss und signierte Aktualisierungen (aus einem Paket oder von GitHub, beide standardmäßig aus); auf der Platine lief sie noch nicht.
+Der erste Knoten des Ökosystems: Er empfängt Audio über IP, verarbeitet es und gibt Stereo-MPX mit RDS an einem analogen Ausgang aus. Er erzeugt und verstärkt kein HF-Signal. Die Hardware ist nicht festgelegt, die Firmware lief noch auf keiner Platine. Heute gibt es, nur in der Simulation am PC erprobt: den Decoder für RTP-Audiopakete (L16 und L24), den Audioeingang aus dem Netzwerk mit einem Puffer, der der Taktabweichung folgt, eine gesperrte Kopie der Bibliothek AUDIO-DSP und den Herausgeber des Zustands der Audiokette über MQTT, mit dem tatsächlichen Zustand des Spitzenbegrenzers und dem gemessenen Pegel. Der Knoten und die Kette auf einem Rechner übernehmen die aus NEXUSWAVE-STUDIO gesendeten RDS-Einstellungen (den Befehl rds.apply) und wenden sie im Modulator an; mit Tests am PC und Ersatzobjekten erprobt, nicht auf einer Platine. Die ganze Kette kann auch auf einem Rechner laufen, standardmäßig simuliert und ohne Sender. Sie kann zwei Netzwerkpfade mit demselben Datenstrom zusammenführen, verspätete Pakete wieder einordnen und verlorene aus Paritätsdaten wiederherstellen (standardmäßig aus) und weist unsichere Netzwerkeinstellungen ab; nur in einer Simulation mit festem Startwert erprobt. Für die Platine Waveshare ESP32-P4-ETH enthält die Firmware außerdem das Netzwerk, die Einstellungen über den seriellen Anschluss und signierte Aktualisierungen (aus einem Paket oder von GitHub, beide standardmäßig aus); auf der Platine lief sie noch nicht.
 
 ## Bildschirmfotos
 
