@@ -87,7 +87,7 @@ class RtpInteropTest(unittest.TestCase):
                 chain.wait()
         said = "".join(lines) + rest
         self.assertEqual(chain.returncode, 0, said)
-        self.assertIn("no PTP", said)
+        self.assertIn("not followed (ptp = off)", said)
         last = re.findall(r"rtp_packets=(\d+) rtp_lost=(\d+) rtp_reordered=(\d+) rtp_duplicates=(\d+)", said)[-1]
         self.assertEqual(tuple(map(int, last)), (PACKETS - len(lost), len(lost), len(swapped), len(repeated)), said)
         levels = [(float(a), float(b)) for a, b in re.findall(r"input=L (-?[\d.]+) R (-?[\d.]+) dBFS", said)]

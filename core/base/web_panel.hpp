@@ -16,6 +16,7 @@
 #include "identity.hpp"
 #include "json.hpp"
 #include "node_config.hpp"
+#include "node_link.hpp"
 #include "password.hpp"
 #include "updater.hpp"
 
@@ -51,6 +52,7 @@ public:
     virtual std::vector<std::string> health_messages() = 0;
     virtual std::vector<std::string> capabilities() = 0;
     virtual std::string pin_map() = 0;  // JSON
+    virtual bool view(PanelView&) { return false; }  // the readings of the node; false when it has none
     virtual bool may_restart() = 0;
     virtual void restart() = 0;  // returns first, restarts shortly after
 };
@@ -130,6 +132,8 @@ public:
         if (record.empty()) return error(403, "no_password");
         if (post && request.path == "/api/login") return login(request.body, record, now_ms);
         if (session == nullptr) return error(401, "sign_in");
+        // The page asks for the readings on its own: that does not keep a session alive.
+        if (!post && request.path == "/api/readings") return ok(readings());
         session->seen_ms = now_ms;
 
         if (!post && request.path == "/api/status") {
@@ -239,6 +243,18 @@ private:
         if (!store_.save(fresh)) return error(500, "not_saved");
         for (Session& session : sessions_) session = Session{};
         return open_session(fresh, now_ms);
+    }
+
+    std::string readings() const {
+        PanelView view;
+        const bool available = host_.view(view);
+        std::string items;
+        for (const PanelReading& reading : view.readings) {
+            items += (items.empty() ? "" : ",") + std::string("{\"name\":") + json_string(reading.name) +
+                     ",\"value\":" + json_string(reading.value) + ",\"state\":" + json_string(reading.state) + "}";
+        }
+        return std::string("{\"available\":") + (available ? "true" : "false") + ",\"simulated\":" +
+               (view.simulated ? "true" : "false") + ",\"readings\":[" + items + "]}";
     }
 
     std::string settings() const {

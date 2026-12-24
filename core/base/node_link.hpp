@@ -14,6 +14,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <map>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -58,9 +60,33 @@ struct NodeAnswer {
 
 // What a node measures, for one telemetry message of the contract.
 struct NodeReadings {
-    std::string type;  // "audio.mpx.status", "audio.source.status" or "audio.processing.status"
+    // "audio.mpx.status", "audio.source.status", "audio.processing.status" or "transmitter.status". The last one is not
+    // in the contract of the server yet, which leaves it out.
+    std::string type;
     std::vector<std::pair<std::string, double>> metrics;
     bool simulated = false;  // true when nothing was measured: the message says so
+};
+
+// One reading as the web panel shows it. name: lower case letters, digits and underscores, ending in the unit where it
+// has one (_w, _c, _v, _a, _khz, _dbfs, _percent); value: a number as text, or a word; state: empty, "ok", "warn",
+// "alarm" or "unknown".
+struct PanelReading {
+    std::string name;
+    std::string value;
+    std::string state;
+};
+
+struct PanelView {
+    std::vector<PanelReading> readings;
+    bool simulated = false;  // true when nothing was measured: the panel says so
+};
+
+// One alarm of the contract (node.alarm.event). The same code is given again, not active, to clear it.
+struct NodeAlarm {
+    std::string code;      // lower case letters, digits and underscores
+    std::string severity;  // "info", "warning" or "critical"
+    std::string message;   // says so when it comes from a simulation
+    bool active = false;
 };
 
 // What one kind of node adds to the common link.
@@ -81,6 +107,11 @@ public:
     // The status of its audio chain (ChainNode of the contract, dated now_ms), or empty when it has none. The contract
     // has no mark for a simulated status, so a simulated node leaves it empty outside its tests.
     virtual std::string chain_status(const std::string& /*node_id*/, std::uint64_t /*now_ms*/) { return {}; }
+    // What the web panel shows; false when there is nothing. Called from the thread of the panel, so a node that changes
+    // what it gives here from another thread guards it.
+    virtual bool panel_view(PanelView&) { return false; }
+    // Every alarm the node knows about, active or not. Called from the thread of tick() and of on_connected().
+    virtual std::vector<NodeAlarm> alarms() { return {}; }
 };
 
 // A node whose own function is not there yet: the common orders only, and its health report says what is missing.
@@ -135,6 +166,7 @@ public:
                  uptime_ms, now_ms);
         heartbeat(uptime_ms, now_ms);
         health(uptime_ms, now_ms);
+        alarms(true, uptime_ms, now_ms);
     }
 
     // To be called about once a second while connected.
@@ -143,6 +175,7 @@ public:
         if (uptime_ms - health_ms_ >= kHealthMs) health(uptime_ms, now_ms);
         const std::uint32_t period = readings_period_ms_;
         if (period != 0 && uptime_ms - readings_ms_ >= period) publish_readings(uptime_ms, now_ms);
+        alarms(false, uptime_ms, now_ms);
     }
 
     OrderOutcome on_message(const std::string& where, const std::string& data, bool retained, std::uint64_t uptime_ms,
@@ -246,6 +279,25 @@ private:
                  uptime_ms, now_ms);
     }
 
+    // A change is sent at once; after a connection every alarm is sent again, so that the server has the present state.
+    void alarms(bool all, std::uint64_t uptime_ms, std::optional<std::uint64_t> now_ms) {
+        const std::lock_guard<std::mutex> lock(alarm_mutex_);
+        for (const NodeAlarm& alarm : app_.alarms()) {
+            if (!metric_name_is_valid(alarm.code) ||
+                (alarm.severity != "info" && alarm.severity != "warning" && alarm.severity != "critical")) {
+                continue;
+            }
+            const std::string state = alarm.active ? alarm.severity : std::string();
+            const auto known = sent_alarms_.find(alarm.code);
+            if (!all && (known == sent_alarms_.end() ? !alarm.active : known->second == state)) continue;
+            sent_alarms_[alarm.code] = state;
+            envelope("node.alarm.event",
+                     "{\"code\":" + json_string(alarm.code) + ",\"severity\":" + json_string(alarm.severity) +
+                         ",\"active\":" + (alarm.active ? "true" : "false") + ",\"message\":" + json_string(alarm.message) + "}",
+                     uptime_ms, now_ms);
+        }
+    }
+
     void publish_readings(std::uint64_t uptime_ms, std::optional<std::uint64_t> now_ms) {
         readings_ms_ = uptime_ms;
         NodeReadings found;
@@ -259,7 +311,8 @@ private:
 
     // A value that is not a finite number or has a name outside the contract is left out.
     void telemetry(const NodeReadings& found, std::uint64_t uptime_ms, std::optional<std::uint64_t> now_ms) {
-        if (found.type != "audio.mpx.status" && found.type != "audio.source.status" && found.type != "audio.processing.status") {
+        if (found.type != "audio.mpx.status" && found.type != "audio.source.status" && found.type != "audio.processing.status" &&
+            found.type != "transmitter.status") {
             return;
         }
         std::string metrics;
@@ -297,6 +350,8 @@ private:
     const std::string node_id_;
     LinkClient& client_;
     NodeApp& app_;
+    std::mutex alarm_mutex_;
+    std::map<std::string, std::string> sent_alarms_;  // code to the severity last sent; empty: cleared
     std::array<Seen, 32> seen_{};
     std::size_t next_ = 0;
     std::atomic<std::uint64_t> heartbeat_ms_{0};

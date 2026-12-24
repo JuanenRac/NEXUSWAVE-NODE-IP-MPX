@@ -107,6 +107,7 @@ public:
     std::vector<std::string> health_messages() override { return app_ != nullptr ? app_->health_messages() : std::vector<std::string>{}; }
     std::vector<std::string> capabilities() override { return app_ != nullptr ? app_->capabilities() : std::vector<std::string>{}; }
     std::string pin_map() override { return kPinMap; }
+    bool view(PanelView& out) override { return app_ != nullptr && app_->panel_view(out); }
     bool may_restart() override { return app_ == nullptr || app_->may_restart(); }
     void restart() override {
         xTaskCreate(

@@ -77,7 +77,21 @@ public:
         counters_ = StreamBufferCounters{};
         batching_ = false;
         unmeasured_ = 0;
+        played_ = 0;
     }
+
+    // Changes the audio to hold after an arrival, between 5 ms and half the capacity, as a fixed link offset asks for. A
+    // change of more than 5 ms is taken at once; a smaller one is followed by the speed correction.
+    void set_target(std::uint64_t frames) {
+        const std::uint64_t least = config_.sample_rate / 200;
+        const std::uint64_t wanted = frames < least ? least : frames > capacity_ / 2 ? capacity_ / 2 : frames;
+        const std::uint64_t change = wanted > target_ ? wanted - target_ : target_ - wanted;
+        target_ = wanted;
+        if (playing_ && change > least && written_ - length_ >= target_) {
+            jump_to_target();
+        }
+    }
+    std::uint64_t target() const { return target_; }
 
     // Between begin_batch() and end_batch() the pushes are taken as one arrival: the fill, which steers the speed, is measured
     // once, at the end. For packets that are handed over together after having waited, whose fill in between says nothing
@@ -129,7 +143,19 @@ public:
                 ++counters_.underruns;
                 break;
             }
-            frames[done++] = interpolated();
+            Frame frame = interpolated();
+            // A short fade where the audio starts, jumps or runs out: an abrupt step would become a spike after the
+            // pre-emphasis. In the middle of a stream the gain is 1 and nothing changes.
+            const std::uint64_t ramp = config_.sample_rate / 1000;  // 1 ms
+            const std::uint64_t ahead = written_ - index_ - length_ / 2;
+            const std::uint64_t edge = ahead < played_ ? ahead : played_;
+            if (edge < ramp) {
+                const float gain = static_cast<float>(edge) / static_cast<float>(ramp);
+                frame.left *= gain;
+                frame.right *= gain;
+            }
+            ++played_;
+            frames[done++] = frame;
             const std::uint64_t next = static_cast<std::uint64_t>(fraction_) + step_;
             index_ += next >> 32;
             fraction_ = static_cast<std::uint32_t>(next);
@@ -205,6 +231,7 @@ private:
         index_ = written_ - target_;
         fraction_ = 0;
         smoothed_ = 0.0;
+        played_ = 0;
     }
 
     void correct(double value) {
@@ -257,6 +284,7 @@ private:
     bool playing_ = false;
     bool batching_ = false;
     std::uint64_t unmeasured_ = 0;  // frames pushed in the open batch
+    std::uint64_t played_ = 0;      // frames read since the audio started or jumped, for the fade
     double smoothed_ = 0.0;
     double integral_ = 0.0;
     double correction_ = 0.0;

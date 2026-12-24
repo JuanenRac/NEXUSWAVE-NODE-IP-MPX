@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Network audio input: a PTPv2 follower in software, a link offset, RTCP receiver reports, announced descriptions (SAP), two paths of a duplicated stream, and switches for all of them in the serial port and the web panel (empty as delivered). Fades of 1 ms when the buffer runs dry or starts again, which leaves far fewer clipped samples at those points (in simulation; not none). Software timestamps: not the accuracy of hardware PTP. Host tests and the loopback only, not on a board or with AES67 equipment.
+- Firmware base updated: readings and alarms of the node over MQTT and in the web panel (see NEXUSWAVE-FIRMWARE).
 - Network audio input, toward AES67 (without PTP): multicast groups of 239.0.0.0/8 (switch `multicast`, off), a reader of SDP descriptions (`mpx_chain --sdp`), streams of up to 8 channels of which the first two are played, and the interarrival jitter of the arrivals (switch `jitter_stats`). Tried on the loopback and in host tests, not with AES67 equipment or on a board.
 - Firmware: room for 64 waiting datagrams and 128 read per block, so that packets of 1 ms or less are not dropped, and the audio port is tried again when the network is not up yet. Not run on a board.
 
