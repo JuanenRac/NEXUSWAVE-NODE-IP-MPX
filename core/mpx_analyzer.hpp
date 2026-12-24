@@ -15,7 +15,6 @@
 #include <optional>
 #include <vector>
 
-#include "broadcast.hpp"
 #include "dsp/kaiser.hpp"
 #include "dsp/lowpass.hpp"
 #include "dsp/rds_modulator.hpp"
@@ -39,22 +38,6 @@ struct MpxReport {
     std::size_t samples = 0;
     std::size_t invalid = 0;             // samples that were not finite numbers
 };
-
-// The values of a report as readings: they are calculated from samples, not read from an instrument.
-inline Measurements measurements_of(const MpxReport& report) {
-    const auto reading = [](const char* name, const std::optional<float>& value) -> std::optional<Reading> {
-        if (!value) {
-            return std::nullopt;
-        }
-        return Reading{name, *value, Origin::kCalculated};
-    };
-    Measurements m;
-    m.level_dbfs = reading("level_dbfs", report.level_dbfs);
-    m.deviation_khz = reading("deviation_khz", report.deviation_khz);
-    m.pilot_percent = reading("pilot_percent", report.pilot_percent);
-    m.rds_percent = reading("rds_percent", report.rds_percent);
-    return m;
-}
 
 class MpxAnalyzer {
 public:

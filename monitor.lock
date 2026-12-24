@@ -2,10 +2,7 @@
   "source": "NEXUSWAVE-NODE-MONITOR",
   "version": "0.0.4",
   "files": {
-    "broadcast.hpp": "0fa49248d331113e725df18cc0421fe2c24351d9fe96732bfa79495c805202f5",
-    "mpx_analyzer.hpp": "b239c8c237dec350c9fe9c13169b938230005fd91b716cb721429940a3cef190",
-    "rds_decoder.hpp": "11ac8b3e1fb969019b1203c978d5e6a8efaf9f9a25cb4d3eae2f92e6afdac77f",
-    "reading.hpp": "164054d45266a6dd185383bf84b4faf87b17304cd221f854a3d3cc92df1e2595",
-    "thresholds.hpp": "12445a520b3e5ee67c4b33d9332c8a9c3fadeb582b8864ca4b0f53f31679a16a"
+    "mpx_analyzer.hpp": "2039e9982530a3e6f0da58b4b15f353cc919d360ec53506c66b91321bc34b78f",
+    "rds_decoder.hpp": "11ac8b3e1fb969019b1203c978d5e6a8efaf9f9a25cb4d3eae2f92e6afdac77f"
   }
 }

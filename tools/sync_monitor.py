@@ -6,7 +6,8 @@ Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>. GPL-
     python3 tools/sync_monitor.py            # copies the files from NEXUSWAVE-NODE-MONITOR, next to this repository
     python3 tools/sync_monitor.py --check    # exit 1 when a copy differs from the recorded digest
 
-The files are edited in NEXUSWAVE-NODE-MONITOR, never here. monitor.lock records their digests.
+The files are edited in NEXUSWAVE-NODE-MONITOR, never here: the only change made on copying is that the analyser loses
+measurements_of(). monitor.lock records their digests.
 """
 from __future__ import annotations
 
@@ -18,11 +19,20 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = ROOT / "monitor.lock"
-FILES = ("broadcast.hpp", "mpx_analyzer.hpp", "rds_decoder.hpp", "reading.hpp", "thresholds.hpp")
+FILES = ("mpx_analyzer.hpp", "rds_decoder.hpp")
 
 
 def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
+def analyser_only(text: str) -> str:
+    """The analyser without measurements_of() and its include: the types behind it clash with the chain status of the node."""
+    start = text.find("// The values of a report as readings")
+    end = text.find("class MpxAnalyzer {")
+    if start >= 0 and end > start:
+        text = text[:start] + text[end:]
+    return text.replace('#include "broadcast.hpp"\n', "")
 
 
 def main() -> int:
@@ -37,7 +47,8 @@ def main() -> int:
         return 1 if bad else 0
     source = options.monitor / "core"
     for name in FILES:
-        (ROOT / "core" / name).write_bytes((source / name).read_bytes().replace(b"\r\n", b"\n"))
+        text = (source / name).read_text(encoding="utf-8").replace("\r\n", "\n")
+        (ROOT / "core" / name).write_text(analyser_only(text), encoding="utf-8", newline="\n")
     version = json.loads((options.monitor / "nexuswave.project.json").read_text(encoding="utf-8"))["version"]
     lock = {"source": "NEXUSWAVE-NODE-MONITOR", "version": version,
             "files": {name: digest(ROOT / "core" / name) for name in FILES}}
