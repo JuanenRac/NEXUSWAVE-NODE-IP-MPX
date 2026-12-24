@@ -25,6 +25,10 @@ struct SdpStream {
     std::uint32_t ptime_us = 0;   // 0: not given
     std::string ts_refclk;        // as written, at most 80 characters
     std::string mediaclk;
+    // The second path of a duplicated stream (a=group:DUP, RFC 7104, as ST 2022-7 is described): same format.
+    bool duplicated = false;
+    std::string second_connection;
+    std::uint16_t second_port = 0;
 };
 
 constexpr std::size_t kSdpMaxBytes = 8192;
@@ -92,6 +96,10 @@ inline bool parse_sdp(const std::string& text, SdpStream& out) {
     bool in_audio = false;    // inside the section that is used
     bool have_audio = false;
     std::uint32_t offered[8] = {};  // payload types of the m= line
+    bool grouped = false;     // the session says a=group:DUP
+    bool in_second = false;   // inside the second audio section of a duplicated stream
+    std::uint32_t second_port = 0;
+    std::string second_address;
     std::size_t offers = 0;
     for (std::size_t start = 0; start < text.size();) {
         std::size_t end = text.find('\n', start);
@@ -119,6 +127,15 @@ inline bool parse_sdp(const std::string& text, SdpStream& out) {
         if (kind == 'm') {
             in_media = true;
             in_audio = false;
+            in_second = false;
+            if (have_audio && grouped && second_port == 0 && starts_with(value, "audio ")) {
+                std::size_t at = 6;
+                if (!number(value, at, 65535, second_port) || second_port == 0) {
+                    return false;
+                }
+                in_second = true;
+                continue;
+            }
             if (have_audio || !starts_with(value, "audio ")) {
                 continue;
             }
@@ -143,7 +160,7 @@ inline bool parse_sdp(const std::string& text, SdpStream& out) {
             in_audio = have_audio = true;
         } else if (kind == 's' && !in_media) {
             stream.name = printable(value);
-        } else if (kind == 'c' && (!in_media || in_audio)) {
+        } else if (kind == 'c' && (!in_media || in_audio || in_second)) {
             if (!starts_with(value, "IN IP4 ")) {
                 return false;
             }
@@ -152,9 +169,11 @@ inline bool parse_sdp(const std::string& text, SdpStream& out) {
             if (address.empty() || address.size() > 15 || address.find_first_not_of("0123456789.") != std::string::npos) {
                 return false;
             }
-            (in_audio ? media_connection : session_connection) = address;
+            (in_audio ? media_connection : in_second ? second_address : session_connection) = address;
         } else if (kind == 'a' && (!in_media || in_audio)) {
-            if (starts_with(value, "ts-refclk:")) {
+            if (!in_media && starts_with(value, "group:DUP ")) {
+                grouped = true;
+            } else if (starts_with(value, "ts-refclk:")) {
                 stream.ts_refclk = printable(value.substr(10));
             } else if (starts_with(value, "mediaclk:")) {
                 stream.mediaclk = printable(value.substr(9));
@@ -202,6 +221,11 @@ inline bool parse_sdp(const std::string& text, SdpStream& out) {
     stream.connection = media_connection.empty() ? session_connection : media_connection;
     if (!have_audio || stream.bits == 0 || stream.connection.empty()) {
         return false;
+    }
+    if (second_port != 0) {
+        stream.duplicated = true;
+        stream.second_port = static_cast<std::uint16_t>(second_port);
+        stream.second_connection = second_address.empty() ? session_connection : second_address;
     }
     out = stream;
     return true;

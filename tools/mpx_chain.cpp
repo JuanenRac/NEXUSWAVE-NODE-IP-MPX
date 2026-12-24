@@ -14,6 +14,7 @@
 //
 //   mpx_chain --set output=- | mpx_monitor --file - --rate 192000 --simulated
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <csignal>
@@ -42,7 +43,7 @@
 #include "../core/audio_input_config.hpp"
 #include "../core/ip_mpx_link_app.hpp"
 #include "../core/loopback_mqtt.hpp"
-#include "../core/udp_input.hpp"
+#include "../core/network_session.hpp"
 #include "../core/utc_feed.hpp"
 #endif
 #include "../core/chain_meters.hpp"
@@ -483,8 +484,23 @@ int main(int argc, char** argv) {
     std::unique_ptr<nexuswave::dsp::RateConvertingSource> converted;
 #ifndef _WIN32
     nexuswave::AudioChain chain;
-    nexuswave::UdpInput udp;
-    nexuswave::UdpInput second;
+    nexuswave::NetworkSession session;
+    nexuswave::PtpSocket ptp;
+    std::atomic<bool> ptp_runs{false};
+    std::thread ptp_thread;
+    const auto monotonic_us = [] {
+        return static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                             std::chrono::steady_clock::now().time_since_epoch())
+                                             .count());
+    };
+    struct Stop {
+        std::atomic<bool>& runs;
+        std::thread& thread;
+        ~Stop() {
+            runs = false;
+            if (thread.joinable()) thread.join();
+        }
+    } stop_ptp{ptp_runs, ptp_thread};
 #endif
     const bool network = input == "rtp";
     if (!sdp_path.empty() && !network) {
@@ -498,7 +514,9 @@ int main(int argc, char** argv) {
         nexuswave::UdpInputConfig udp_config;
         nexuswave::UdpInputConfig second_config;
         nexuswave::AudioChainConfig config;
-        if (!read_text(rtp_path, text) || !nexuswave::parse_audio_input_config(text, udp_config, second_config, config)) {
+        nexuswave::NetworkOptions options;
+        if (!read_text(rtp_path, text) ||
+            !nexuswave::parse_audio_input_config(text, udp_config, second_config, config, &options)) {
             return fail("cannot use " + rtp_path);
         }
         udp_config.listen = true;
@@ -506,25 +524,34 @@ int main(int argc, char** argv) {
             // The description of the sender overrides the format, the port and the group of the settings.
             nexuswave::SdpStream stream;
             if (!read_text(sdp_path, text) || !nexuswave::parse_sdp(text, stream) ||
-                !nexuswave::apply_sdp(stream, udp_config, config)) {
+                !nexuswave::apply_sdp(stream, udp_config, config, &second_config)) {
                 return fail("cannot use " + sdp_path + " (a multicast group needs multicast = on in " + rtp_path + ")");
             }
-            std::fprintf(stderr, "mpx_chain: SDP \"%s\": L%u/%u/%u port %u; its clock reference is not followed (no PTP)\n",
-                         stream.name.c_str(), static_cast<unsigned>(stream.bits), static_cast<unsigned>(stream.sample_rate),
-                         static_cast<unsigned>(stream.channels), static_cast<unsigned>(stream.port));
+            std::fprintf(stderr, "mpx_chain: SDP \"%s\": L%u/%u/%u port %u%s; clock reference %s\n", stream.name.c_str(),
+                         static_cast<unsigned>(stream.bits), static_cast<unsigned>(stream.sample_rate),
+                         static_cast<unsigned>(stream.channels), static_cast<unsigned>(stream.port),
+                         stream.duplicated ? ", duplicated" : "",
+                         options.ptp ? "followed by PTP in software" : "not followed (ptp = off)");
         }
         config.mpx.pre_emphasis_us = mpx.pre_emphasis_us;
         config.process = process;
         config.processor = profile.settings;
         chain.set_input_meter(&input_meter);
-        if (!chain.configure(config)) {
-            return fail("the settings of " + rtp_path + " are not valid");
-        }
-        if (!udp.open(udp_config) || (second_config.listen && !second.open(second_config))) {
-            return fail("the audio port could not be opened");
+        if (!session.open(chain, udp_config, second_config, config, options)) {
+            return fail("the settings of " + rtp_path + " are not valid or a port could not be opened");
         }
         std::fprintf(stderr, "mpx_chain: listening for RTP on %s:%u\n", udp_config.bind_address.c_str(),
-                     static_cast<unsigned>(udp.port()));
+                     static_cast<unsigned>(session.port()));
+        if (options.ptp) {
+            // PTP time is told by a clock of its own: the group is joined on the interface of the audio.
+            if (!ptp.open(udp_config.bind_address, options, {0x4E, 0x58, 0x57, 0xFF, 0xFE, 0x53, 0x49, 0x4D})) {
+                return fail("the PTP ports could not be opened (319 and 320 need the permission of the system)");
+            }
+            ptp_runs = true;
+            ptp_thread = std::thread([&] {
+                while (ptp_runs) ptp.run_once(50, monotonic_us);
+            });
+        }
         generator = &chain.generator();
 #endif
     } else {
@@ -668,14 +695,14 @@ int main(int argc, char** argv) {
 #endif
         if (network) {
 #ifndef _WIN32
-            const auto now = static_cast<std::uint64_t>(
-                std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch())
-                    .count());
-            udp.poll(chain, 128, 0, now);
-            if (second.is_open()) {
-                second.poll(chain, 128, 1, now);
+            const auto now = static_cast<std::uint64_t>(monotonic_us());
+            if (ptp.is_open()) {
+                const nexuswave::PtpState clock = ptp.state(monotonic_us());
+                chain.set_clock(clock.locked, clock.offset_us);
             }
-            chain.poll(now);
+            if (!session.poll(chain, now)) {
+                return fail("the ports of the announced session could not be opened");
+            }
             chain.render(composite.data(), composite.size());
 #endif
         } else {
@@ -732,11 +759,22 @@ int main(int argc, char** argv) {
             unsigned long long reordered = 0;
             unsigned long long duplicates = 0;
             double jitter_us = 0.0;
+            char clock_text[96] = "ptp=off";
+            unsigned long long underruns = 0;
+            unsigned long long dropped = 0;
 #ifndef _WIN32
             if (network) {
                 reordered = chain.stream_counters().reordered;
                 duplicates = chain.stream_counters().duplicates;
                 jitter_us = chain.jitter_us();
+                underruns = chain.buffer().counters().underruns;
+                if (ptp.is_open()) {
+                    const nexuswave::PtpState clock = ptp.state(monotonic_us());
+                    std::snprintf(clock_text, sizeof clock_text, "ptp=%s ptp_delay_us=%lld link_transit_us=%.0f late=%llu",
+                                  clock.locked ? "locked" : "searching", static_cast<long long>(clock.delay_us),
+                                  chain.link_transit_us(), static_cast<unsigned long long>(chain.beyond_link_offset()));
+                }
+                dropped = chain.buffer().counters().dropped;
                 packets = chain.stream_counters().packets;
                 lost = chain.stream_counters().lost;
             }
@@ -753,10 +791,10 @@ int main(int argc, char** argv) {
             }
             std::fprintf(stderr,
                          "mpx_chain: SIMULATED t=%llus peak=%.1fkHz silent_frames=%llu clipped=%llu rtp_packets=%llu "
-                         "rtp_lost=%llu rtp_reordered=%llu rtp_duplicates=%llu rtp_jitter_us=%.0f clock=%s input=%s\n",
+                         "rtp_lost=%llu rtp_reordered=%llu rtp_duplicates=%llu rtp_jitter_us=%.0f underruns=%llu dropped_frames=%llu %s clock=%s input=%s\n",
                          (block + 1) / 100ULL, peak * 75.0, static_cast<unsigned long long>(counters.underrun),
                          static_cast<unsigned long long>(counters.audio_clipped), packets, lost, reordered, duplicates,
-                         jitter_us, clock_state, input_text);
+                         jitter_us, underruns, dropped, clock_text, clock_state, input_text);
             peak = 0.0F;
         }
         if (paced) {

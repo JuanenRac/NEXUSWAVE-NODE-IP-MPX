@@ -9,6 +9,8 @@
 #include <vector>
 
 #include "audio_input_config.hpp"
+#include "esp_mac.h"
+#include "network_session.hpp"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -29,13 +31,32 @@ constexpr std::int64_t kClockIsSet = 1700000000;
 
 struct Chain {
     AudioChain audio;
-    UdpInput udp;
-    UdpInput second;  // the second path, when the settings ask for it
+    NetworkSession network;
+    PtpSocket ptp;
+    NetworkOptions options;
     UdpInputConfig udp_config;
     UdpInputConfig second_config;
     AudioChainConfig config;
     IpMpxLinkApp* app = nullptr;
 };
+
+std::int64_t microseconds() { return esp_timer_get_time(); }
+
+// The PTP messages are timed as they come: a task of its own that only waits for them.
+void run_ptp(void* argument) {
+    Chain& chain = *static_cast<Chain*>(argument);
+    std::array<std::uint8_t, 6> mac = {};
+    esp_read_mac(mac.data(), ESP_MAC_ETH);
+    const std::array<std::uint8_t, 8> identity = {mac[0], mac[1], mac[2], 0xFF, 0xFE, mac[3], mac[4], mac[5]};
+    for (;;) {
+        // The group cannot be joined before the network is up: it is tried again every second.
+        if (!chain.ptp.is_open() && !chain.ptp.open(chain.udp_config.bind_address, chain.options, identity)) {
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            continue;
+        }
+        chain.ptp.run_once(100, microseconds);
+    }
+}
 
 void run(void* argument) {
     Chain& chain = *static_cast<Chain*>(argument);
@@ -44,12 +65,10 @@ void run(void* argument) {
         vTaskDelete(nullptr);
     }
     // A multicast group cannot be joined before the network is up: the ports are tried again every second.
-    const bool two = chain.udp_config.listen && chain.second_config.listen;
-    if (chain.udp_config.listen && !chain.udp.open(chain.udp_config))
-        ESP_LOGW(kTag, "the audio port could not be opened yet");
-    if (two && !chain.second.open(chain.second_config)) ESP_LOGW(kTag, "the second audio port could not be opened yet");
-    ESP_LOGI(kTag, "chain started, output off; audio port %s, second path %s", chain.udp.is_open() ? "open" : "closed",
-             chain.second.is_open() ? "open" : "closed");
+    bool listening = chain.udp_config.listen &&
+                     chain.network.open(chain.audio, chain.udp_config, chain.second_config, chain.config, chain.options);
+    if (chain.udp_config.listen && !listening) ESP_LOGW(kTag, "the audio ports could not be opened yet");
+    ESP_LOGI(kTag, "chain started, output off; audio port %s", listening ? "open" : "closed");
     std::vector<float> composite(chain.config.mpx.sample_rate / (1000000 / kBlockUs));
     std::int64_t next = esp_timer_get_time();
     std::int64_t report = next;
@@ -69,23 +88,23 @@ void run(void* argument) {
         const bool synchronised = gettimeofday(&wall, nullptr) == 0 && wall.tv_sec >= kClockIsSet;
         time_feed.update(chain.audio.generator(), synchronised, static_cast<std::uint64_t>(wall.tv_sec));
         const auto arrived = static_cast<std::uint64_t>(esp_timer_get_time());
-        if (chain.udp_config.listen && (!chain.udp.is_open() || (two && !chain.second.is_open())) &&
-            esp_timer_get_time() - retried >= kStateUs) {
+        if (chain.udp_config.listen && !listening && esp_timer_get_time() - retried >= kStateUs) {
             retried = esp_timer_get_time();
-            if (!chain.udp.is_open() && chain.udp.open(chain.udp_config)) ESP_LOGI(kTag, "audio port open");
-            if (two && !chain.second.is_open()) chain.second.open(chain.second_config);
+            listening = chain.network.open(chain.audio, chain.udp_config, chain.second_config, chain.config, chain.options);
+            if (listening) ESP_LOGI(kTag, "audio port open");
         }
-        // Room for packets of 125 us, 80 in a block of 10 ms.
-        if (chain.udp.is_open()) chain.udp.poll(chain.audio, 128, 0, arrived);
-        if (chain.second.is_open()) chain.second.poll(chain.audio, 128, 1, arrived);
-        chain.audio.poll(arrived);
+        if (chain.options.ptp) {
+            const PtpState clock = chain.ptp.state(static_cast<std::int64_t>(arrived));
+            chain.audio.set_clock(clock.locked, clock.offset_us);
+        }
+        if (listening) listening = chain.network.poll(chain.audio, arrived);
         const std::int64_t before = esp_timer_get_time();
         chain.audio.render(composite.data(), composite.size());  // no output driver: the samples are dropped here
         chain.app->observe(composite.data(), composite.size());
         const std::int64_t now = esp_timer_get_time();
         // With no port open there is no audio to tell about.
-        if (chain.udp.is_open() && now - state >= kStateUs) {
-            chain.app->report(chain.audio, chain.config);
+        if (listening && now - state >= kStateUs) {
+            chain.app->report(chain.audio, chain.network.config());
             state = now;
         }
         busy += now - before;
@@ -123,7 +142,8 @@ void start_audio_chain(const Settings& settings, IpMpxLinkApp& app) {
         return;
     }
     chain->app = &app;
-    if (!parse_audio_input_config(audio_input_start, chain->udp_config, chain->second_config, chain->config)) {
+    if (!parse_audio_input_config(audio_input_start, chain->udp_config, chain->second_config, chain->config,
+                                  &chain->options)) {
         ESP_LOGE(kTag, "config/audio_input.conf of this image is not valid: the chain is not started");
         delete chain;
         return;
@@ -135,6 +155,12 @@ void start_audio_chain(const Settings& settings, IpMpxLinkApp& app) {
         chain->second_config.bind_address = "0.0.0.0";
         chain->second_config.any_interface = true;
     }
+    // The switches of the serial port and of the web panel, over those of the image.
+    if (!apply_node_settings(settings.values(), chain->udp_config, chain->second_config, chain->config, chain->options))
+        ESP_LOGE(kTag, "the audio settings of the node are not accepted: those of the image are used");
+    if (chain->options.ptp && chain->udp_config.listen &&
+        xTaskCreatePinnedToCore(run_ptp, "audio-ptp", 6144, chain, 6, nullptr, 0) != pdPASS)
+        ESP_LOGE(kTag, "the PTP task could not be created");
     if (xTaskCreatePinnedToCore(run, "audio-chain", 12288, chain, 5, nullptr, 1) != pdPASS) {
         ESP_LOGE(kTag, "the audio chain task could not be created");
         delete chain;

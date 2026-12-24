@@ -25,6 +25,9 @@ struct AudioChainConfig {
     dsp::MpxConfig mpx{};
     ProtectionConfig protection{};  // off unless wait_ms is set
     bool measure_jitter = true;      // count the jitter of the arrivals; it changes nothing of the audio
+    // Fixed time from the timestamp of a sample to its play, in ms; 0: off. It needs a PTP clock (set_clock) and a sender
+    // whose RTP timestamps are that clock (mediaclk:direct=0). It replaces buffer.target_ms while the clock is locked.
+    std::uint32_t link_offset_ms = 0;
     bool process = false;            // the audio processor before the pre-emphasis; off by default
     dsp::ProcessorSettings processor{};
 };
@@ -40,6 +43,7 @@ public:
         if (!StreamBuffer::config_is_valid(config.buffer) || !dsp::mpx_config_is_valid(config.mpx) ||
             !dsp::RateConverter::rates_are_supported(config.buffer.sample_rate, config.mpx.sample_rate) ||
             !StreamProtector::config_is_valid(config.protection, config.rtp) ||
+            (config.link_offset_ms != 0 && (config.link_offset_ms < 5 || config.link_offset_ms > config.buffer.capacity_ms / 2)) ||
             // A packet given up later than the audio held would always run the buffer dry.
             (config.protection.wait_ms > 0 && config.protection.wait_ms >= config.buffer.target_ms) ||
             (config.process && !dsp::processor_settings_are_valid(config.processor)) ||
@@ -49,8 +53,13 @@ public:
         protector_.configure(config.protection, config.rtp);
         jitter_.reset();
         payload_type_ = config.rtp.payload_type;
+        target_ms_ = config.buffer.target_ms;
         measure_jitter_ = config.measure_jitter;
         sample_rate_ = config.buffer.sample_rate;
+        link_offset_ = std::uint64_t{config.link_offset_ms} * config.buffer.sample_rate / 1000;
+        clock_locked_ = false;
+        transit_known_ = false;
+        beyond_offset_ = 0;
         converted_.reset();
         processed_.reset();
         source_.reset();
@@ -79,6 +88,10 @@ public:
             arrived.payload_type == payload_type_) {
             jitter_.on_packet(arrived.timestamp, arrived.ssrc, now_us, sample_rate_);
         }
+        if (link_offset_ != 0 && clock_locked_ && now_us != 0 && RtpReceiver::parse(data, size, arrived) == RtpStatus::kOk &&
+            arrived.payload_type == payload_type_) {
+            follow_link_offset(arrived.timestamp, static_cast<std::uint64_t>(static_cast<std::int64_t>(now_us) + clock_offset_us_));
+        }
         if (!protector_.enabled()) {
             return receiver_.on_datagram(data, size);
         }
@@ -90,6 +103,22 @@ public:
         buffer_.end_batch();
         return protector_.counters().rejected == refused ? RtpStatus::kOk : RtpStatus::kRefused;
     }
+
+    // The PTP time is the time of this computer (the now_us of on_datagram) plus offset_us, while locked. Call it from the
+    // thread of on_datagram or with that thread stopped.
+    void set_clock(bool locked, std::int64_t offset_us) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        if (clock_locked_ && !locked) {
+            transit_known_ = false;
+            buffer_.set_target(std::uint64_t{target_ms_} * sample_rate_ / 1000);
+        }
+        clock_locked_ = locked;
+        clock_offset_us_ = offset_us;
+    }
+    // The time from the timestamp of the last packets to their arrival, when a link offset is in use.
+    double link_transit_us() const { return transit_known_ ? transit_ * 1.0e6 / sample_rate_ : 0.0; }
+    // Packets that came too late for the link offset.
+    std::uint64_t beyond_link_offset() const { return beyond_offset_; }
 
     // Gives up the packets that have waited long enough. Call it regularly, also when nothing arrives.
     void poll(std::uint64_t now_us) {
@@ -111,6 +140,7 @@ public:
 
     dsp::MpxGenerator& generator() { return generator_; }
     double jitter_us() const { return jitter_.microseconds(); }
+    std::uint32_t highest_sequence() const { return receiver_.extended_sequence(); }
     const RtpCounters& rtp_counters() const { return receiver_.counters(); }
     const StreamProtector& protector() const { return protector_; }
 
@@ -128,6 +158,26 @@ public:
     const StreamBuffer& buffer() const { return buffer_; }
 
 private:
+    void follow_link_offset(std::uint32_t timestamp, std::uint64_t ptp_us) {
+        const auto clock = static_cast<std::uint32_t>(ptp_us / 1000000 * sample_rate_ +
+                                                      ptp_us % 1000000 * sample_rate_ / 1000000);
+        const auto transit = static_cast<std::int32_t>(clock - timestamp);
+        // A sender whose timestamps are not the PTP clock gives nonsense: more than a second either way is ignored.
+        if (transit > static_cast<std::int32_t>(sample_rate_) || transit < -static_cast<std::int32_t>(sample_rate_)) {
+            return;
+        }
+        transit_ = transit_known_ ? transit_ + (transit - transit_) / 64.0 : transit;
+        transit_known_ = true;
+        const double wanted = static_cast<double>(link_offset_) - transit_;
+        if (static_cast<double>(link_offset_) - transit < sample_rate_ / 200.0) {
+            ++beyond_offset_;
+        }
+        const double change = wanted - static_cast<double>(buffer_.target());
+        if (change > sample_rate_ / 1000.0 || change < -(sample_rate_ / 1000.0)) {
+            buffer_.set_target(wanted > 0.0 ? static_cast<std::uint64_t>(wanted) : 0);
+        }
+    }
+
     class Locked final : public dsp::AudioSource {
     public:
         Locked(std::mutex& mutex, StreamBuffer& buffer, std::uint32_t rate, StereoMeter* const& meter)
@@ -159,6 +209,13 @@ private:
     RtpJitter jitter_;
     std::uint8_t payload_type_ = 96;
     bool measure_jitter_ = true;
+    std::uint64_t link_offset_ = 0;  // in frames
+    std::uint32_t target_ms_ = 60;
+    bool clock_locked_ = false;
+    std::int64_t clock_offset_us_ = 0;
+    bool transit_known_ = false;
+    double transit_ = 0.0;
+    std::uint64_t beyond_offset_ = 0;
     std::uint32_t sample_rate_ = 48000;
     dsp::MpxGenerator generator_;
     std::unique_ptr<Locked> source_;

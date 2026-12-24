@@ -87,14 +87,11 @@ public:
         in_addr group{};
         if (joins) {
             inet_pton(AF_INET, config.group.c_str(), &group);
-            // Bound to the group, the socket takes nothing but the datagrams sent to it. On the chip it is bound to any
-            // address: that is the form of its network stack that has been relied on.
-#ifdef ESP_PLATFORM
-            address.sin_addr.s_addr = htonl(INADDR_ANY);
-#else
+            // Bound to the group, the socket takes nothing but the datagrams sent to it.
             address.sin_addr = group;
-#endif
         }
+        const int room = 1 << 20;  // packets of 125 us pile up while the audio is computed; refused by some systems
+        ::setsockopt(socket_, SOL_SOCKET, SO_RCVBUF, &room, sizeof(room));
         socklen_t length = sizeof(address);
         if (::bind(socket_, reinterpret_cast<const sockaddr*>(&address), length) != 0 ||
             ::getsockname(socket_, reinterpret_cast<sockaddr*>(&address), &length) != 0) {
