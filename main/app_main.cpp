@@ -5,6 +5,7 @@
 #include "contract_version.hpp"
 #include "esp_log.h"
 #include "nexuswave_platform.hpp"
+#include "nvs_rds_store.hpp"
 #include "sdkconfig.h"
 
 extern "C" void app_main(void) {
@@ -12,7 +13,9 @@ extern "C" void app_main(void) {
     nexuswave::Settings first;  // used until settings are saved; a value of the build that is not valid is ignored
     first.set("node_id", CONFIG_NEXUSWAVE_NODE_ID);
     first.set("mqtt_uri", CONFIG_NEXUSWAVE_MQTT_URI);
-    static nexuswave::IpMpxLinkApp node;  // its health report says that there is no audio output
+    static nexuswave::NvsRdsStore rds_store;
+    static nexuswave::IpMpxLinkApp node(&rds_store);  // its health report says that there is no audio output
     const nexuswave::Settings& settings = nexuswave::esp::start_node("nexuswave-node-ip-mpx", first, &node);
+    if (node.restore_rds()) ESP_LOGI("nexuswave", "the kept RDS settings are in use");  // the settings store is open by now
     nexuswave::start_audio_chain(settings, node);
 }

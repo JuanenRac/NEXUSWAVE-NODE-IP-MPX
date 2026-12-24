@@ -161,4 +161,15 @@ inline RdsTextError rds_encode_text(const std::string& text, std::size_t maximum
     return RdsTextError{};
 }
 
+// The same without a limit of characters and without the reason. False leaves codes as it was.
+inline bool rds_encode_text(const std::string& text, std::string& codes) {
+    return rds_encode_text(text, text.size(), codes).ok();
+}
+
+// True when every character of the UTF-8 text is in the basic RDS character set.
+inline bool rds_text_is_valid(const std::string& text) {
+    std::string codes;
+    return rds_encode_text(text, codes);
+}
+
 }  // namespace nexuswave::dsp

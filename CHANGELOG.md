@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- The node and the chain on a computer take the order `rds.apply` of NEXUSWAVE-STUDIO: the RDS settings are checked with the rules of the DSP library, put in use in the modulator and kept for the next start (the settings store on the chip, a file on a computer). Tried with host tests and a double of the client and of the broker; not on a board.
+- The modulator is given the time only from a synchronised clock, so the clock time group (4A) goes on air only then; the chain has the key `rds_clock`.
+- `deploy/install_chain.py`: the service is left stopped and does not start with the computer; `--check` also answers for a stopped one. `--link-studio` runs a broker of its own on the loopback and sets NEXUSWAVE-SERVER to it when it has none, and `--unlink-studio` undoes it.
+- The copy of NEXUSWAVE-AUDIO-DSP is refreshed to its single RDS engine: groups 14A and 14B, scrolling name, and RadioText in every second group when there is no other network to announce. The status of the chain says the programme identification and name in use.
 - The whole chain can be run on a computer or a compute module (`tools/mpx_chain.cpp`): a tone, a WAV or raw audio file or an RTP stream, the audio processor, stereo and RDS, and the composite to the standard output, a file or a 192 kHz sound device. `deploy/install_chain.py` installs it as a service with NEXUSWAVE-NODE-MONITOR measuring it. No output is used as delivered, everything it reports is marked as simulated, and no transmitter is involved. Tried in simulation on a PC; not on a compute module or with a sound device. See `docs/CHAIN.md`.
 - The audio processor of NEXUSWAVE-AUDIO-DSP can be put before the pre-emphasis of the audio chain (`processor` in `config/audio_input.conf`), off by default.
 - The node can publish the readings of its audio chain over MQTT, off by default (`mqtt readings <ms>` on the serial port): `audio/mpx/status` (level of the composite, clock drift, packet loss, buffer fill) and the status of the chain on `chain`, only while its audio port is open. Tried with synthetic packets and a double of the client on a PC; not on a broker or a board.

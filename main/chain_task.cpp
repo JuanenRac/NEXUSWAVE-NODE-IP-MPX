@@ -5,6 +5,7 @@
 
 #include <new>
 #include <string>
+#include <sys/time.h>
 #include <vector>
 
 #include "audio_input_config.hpp"
@@ -12,6 +13,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "utc_feed.hpp"
 
 extern const char audio_input_start[] asm("_binary_audio_input_conf_start");
 
@@ -22,6 +24,8 @@ constexpr const char* kTag = "nexuswave-chain";
 constexpr std::int64_t kBlockUs = 10000;
 constexpr std::int64_t kReportUs = 10 * 1000 * 1000;
 constexpr std::int64_t kStateUs = 1000 * 1000;
+// The chip has no battery for its clock: a later time than this one was given by the time server.
+constexpr std::int64_t kClockIsSet = 1700000000;
 
 struct Chain {
     AudioChain audio;
@@ -51,7 +55,16 @@ void run(void* argument) {
     std::int64_t busy = 0;
     std::uint32_t blocks = 0;
     std::uint32_t late = 0;
+    UtcFeed time_feed;
+    dsp::RdsConfig rds;
     for (;;) {
+        if (chain.app->take_rds(rds)) {
+            chain.audio.generator().rds().set_config(rds);
+            ESP_LOGI(kTag, "RDS settings in use");
+        }
+        timeval wall = {};
+        const bool synchronised = gettimeofday(&wall, nullptr) == 0 && wall.tv_sec >= kClockIsSet;
+        time_feed.update(chain.audio.generator(), synchronised, static_cast<std::uint64_t>(wall.tv_sec));
         const auto arrived = static_cast<std::uint64_t>(esp_timer_get_time());
         if (chain.udp.is_open()) chain.udp.poll(chain.audio, 32, 0, arrived);
         if (chain.second.is_open()) chain.second.poll(chain.audio, 32, 1, arrived);
