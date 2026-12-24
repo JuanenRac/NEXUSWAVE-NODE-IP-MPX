@@ -89,6 +89,7 @@ public:
     void start(const std::string& uri, const MqttLinkSettings& security, Health health) {
         security_ = security;  // the client is handed pointers into it
         link_.set_health(health);
+        link_.set_readings_period(security_.readings_ms);
         esp_mqtt_client_config_t config = {};
         config.broker.address.uri = uri.c_str();
         if (uri.rfind("mqtts://", 0) == 0) {

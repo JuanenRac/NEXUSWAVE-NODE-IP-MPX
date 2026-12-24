@@ -12,7 +12,7 @@ extern "C" void app_main(void) {
     nexuswave::Settings first;  // used until settings are saved; a value of the build that is not valid is ignored
     first.set("node_id", CONFIG_NEXUSWAVE_NODE_ID);
     first.set("mqtt_uri", CONFIG_NEXUSWAVE_MQTT_URI);
-    static nexuswave::NodeWithout node("audio_output_not_there");  // said in the health report
+    static nexuswave::IpMpxLinkApp node;  // its health report says that there is no audio output
     const nexuswave::Settings& settings = nexuswave::esp::start_node("nexuswave-node-ip-mpx", first, &node);
-    nexuswave::start_audio_chain(settings);
+    nexuswave::start_audio_chain(settings, node);
 }

@@ -115,6 +115,22 @@ class PublishedPayloadsTest(unittest.TestCase):
                 self.assertEqual(schema_check.errors(document(), chain_node_schema(), value), [], path.name)
 
 
+class LinkPayloadTest(unittest.TestCase):
+    """What the node sends over its MQTT link (synthetic packets, a double of the client) is the chain status of the contract."""
+
+    def test_the_status_sent_by_the_node_follows_the_schema(self):
+        built = program("test_link_app")
+        if built is None:
+            if os.environ.get("CI") and os.name != "nt":
+                raise AssertionError("test_link_app is not built: the status of the link was not checked against the contract")
+            raise unittest.SkipTest("test_link_app is not built")
+        with tempfile.TemporaryDirectory() as folder:
+            done = subprocess.run([str(built), folder], capture_output=True, text=True, check=False)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            value = json.loads((Path(folder) / "chain.json").read_text(encoding="utf-8"))
+        self.assertEqual(schema_check.errors(document(), chain_node_schema(), value), [])
+
+
 class PublicationSettingsTest(unittest.TestCase):
     def test_the_settings_file_has_only_the_keys_the_publisher_reads(self):
         lines = (ROOT / "config" / "chain.conf").read_text(encoding="utf-8").splitlines()
