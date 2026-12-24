@@ -10,7 +10,7 @@
 
 namespace nexuswave::esp {
 
-// The console always runs. The HTTP port is opened only with update_direct on, and GitHub is asked only with update_github on.
+// The console always runs. A package sent to the node arrives through the web panel and is taken only with update_direct on; GitHub is asked only with update_github on.
 void start_services(ConfigStore& config, const Settings& settings, const Identity& identity, const Status& status, OtaSlots& slots, NodeApp& app);
 
 }  // namespace nexuswave::esp

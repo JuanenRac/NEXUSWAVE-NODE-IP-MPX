@@ -41,6 +41,7 @@ constexpr const char* kTag = "nexuswave-panel";
 constexpr const char* kNamespace = "panel";
 constexpr std::size_t kMaxCookieHeader = 512;
 constexpr std::size_t kMaxPemBytes = 2048;
+constexpr int kReceiveRetries = 5;
 
 bool nvs_read(const char* key, std::string& out) {
     nvs_handle_t handle;
@@ -191,8 +192,9 @@ bool make_certificate(const std::string& node_id, std::string& certificate, std:
 
 class Panel {
 public:
-    Panel(ConfigStore& config, const Settings& settings, std::mutex& config_mutex)
-        : node_id_(settings.node_id), config_mutex_(config_mutex), panel_(config, panel_store(), panel_host()) {}
+    Panel(ConfigStore& config, const Settings& settings, std::mutex& config_mutex, PanelUpload upload)
+        : node_id_(settings.node_id), config_mutex_(config_mutex), upload_(std::move(upload)),
+          panel_(config, panel_store(), panel_host()) {}
 
     // Runs in a task of its own: making the key and the certificate needs more stack than app_main has left.
     void serve() {
@@ -268,6 +270,60 @@ private:
         return httpd_resp_send(request, text, HTTPD_RESP_USE_STRLEN);
     }
 
+    static std::uint64_t now_ms() { return static_cast<std::uint64_t>(esp_timer_get_time() / 1000); }
+
+    static esp_err_t reply(httpd_req_t* request, const PanelResponse& answer) {
+        headers(request);
+        httpd_resp_set_status(request, status_line(answer.status));
+        httpd_resp_set_type(request, "application/json");
+        if (!answer.set_cookie.empty()) httpd_resp_set_hdr(request, "Set-Cookie", answer.set_cookie.c_str());
+        return httpd_resp_send(request, answer.body.c_str(), static_cast<ssize_t>(answer.body.size()));
+    }
+
+    // The image as the body and the content of its .sig.json, on one line, in the header X-Update-Signature. A refusal
+    // closes the connection, so the rest of the body is not read.
+    static esp_err_t on_upload(Panel& self, httpd_req_t* request) {
+        PanelRequest head;
+        head.method = "POST";
+        head.content_type = header(request, "Content-Type", 128);
+        head.cookie = header(request, "Cookie", kMaxCookieHeader);
+        PanelResponse allowed;
+        {
+            const std::lock_guard<std::mutex> lock(self.config_mutex_);
+            allowed = self.panel_.may_upload(head, now_ms());
+        }
+        const std::string signature = header(request, "X-Update-Signature", kMaxSignatureBytes);
+        if (allowed.status == 200 && signature.empty()) allowed = PanelResponse{400, "{\"error\":\"request\"}", {}};
+        if (allowed.status != 200) {
+            reply(request, allowed);
+            return ESP_FAIL;
+        }
+        std::size_t left = request->content_len;
+        const Reader reader = [request, &left](std::uint8_t* buffer, std::size_t capacity) -> int {
+            if (left == 0) return 0;
+            const std::size_t wanted = left < capacity ? left : capacity;
+            for (int attempt = 0; attempt < kReceiveRetries; ++attempt) {
+                const int count = httpd_req_recv(request, reinterpret_cast<char*>(buffer), wanted);
+                if (count > 0) {
+                    left -= static_cast<std::size_t>(count);
+                    return count;
+                }
+                if (count != HTTPD_SOCK_ERR_TIMEOUT) break;
+            }
+            return -1;
+        };
+        const std::optional<UpdateResult> result = self.upload_(signature, reader);
+        if (!result.has_value()) {
+            reply(request, PanelResponse{409, "{\"error\":\"busy\"}", {}});
+            return ESP_FAIL;
+        }
+        ESP_LOGI(kTag, "update sent to the panel: %s", update_result_name(*result));
+        const esp_err_t sent = reply(request, WebPanel::upload_answer(*result));
+        if (*result != UpdateResult::kOk) return ESP_FAIL;
+        panel_host().restart();
+        return sent;
+    }
+
     static esp_err_t on_request(httpd_req_t* request) {
         auto* self = static_cast<Panel*>(request->user_ctx);
         const std::string path(request->uri, std::strcspn(request->uri, "?"));
@@ -276,6 +332,7 @@ private:
             if (path == "/panel.js") return file(request, "text/javascript; charset=utf-8", kPanelJs);
             if (path == "/panel.css") return file(request, "text/css; charset=utf-8", kPanelCss);
         }
+        if (request->method == HTTP_POST && path == "/api/update") return on_upload(*self, request);
         PanelRequest asked;
         asked.method = request->method == HTTP_POST ? "POST" : "GET";
         asked.path = path;
@@ -291,17 +348,14 @@ private:
         PanelResponse answer;
         {
             const std::lock_guard<std::mutex> lock(self->config_mutex_);
-            answer = self->panel_.handle(asked, static_cast<std::uint64_t>(esp_timer_get_time() / 1000));
+            answer = self->panel_.handle(asked, now_ms());
         }
-        headers(request);
-        httpd_resp_set_status(request, status_line(answer.status));
-        httpd_resp_set_type(request, "application/json");
-        if (!answer.set_cookie.empty()) httpd_resp_set_hdr(request, "Set-Cookie", answer.set_cookie.c_str());
-        return httpd_resp_send(request, answer.body.c_str(), static_cast<ssize_t>(answer.body.size()));
+        return reply(request, answer);
     }
 
     const std::string node_id_;
     std::mutex& config_mutex_;
+    const PanelUpload upload_;
     WebPanel panel_;
     std::string certificate_;
     std::string key_;
@@ -323,10 +377,10 @@ void add_panel_commands(ConfigStore& config) {
 }
 
 void start_panel(ConfigStore& config, const Settings& settings, const Identity& identity, const Status& status, NodeApp& app,
-                 std::mutex& config_mutex) {
+                 std::mutex& config_mutex, PanelUpload upload) {
     panel_host().set(identity, status, app);
     if (!settings.panel_enabled()) return;
-    static Panel panel(config, settings, config_mutex);
+    static Panel panel(config, settings, config_mutex, std::move(upload));
     xTaskCreate(
         [](void* self) {
             static_cast<Panel*>(self)->serve();
