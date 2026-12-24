@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The node can publish the readings of its audio chain over MQTT, off by default (`mqtt readings <ms>` on the serial port): `audio/mpx/status` (level of the composite, clock drift, packet loss, buffer fill) and the status of the chain on `chain`, only while its audio port is open. Tried with synthetic packets and a double of the client on a PC; not on a broker or a board.
+- Common base copied from NEXUSWAVE-FIRMWARE: the MQTT link can publish the readings of a node.
 - Common base copied from NEXUSWAVE-FIRMWARE: a package sent to the node arrives through the web panel (HTTPS, signed in) and the plain HTTP port 80 is gone; the address of the broker (`mqtt_uri`) is changed on the serial port only.
 - Common base copied from NEXUSWAVE-FIRMWARE: a web panel over HTTPS, off by default, with a password set on the serial port and no factory password (status, settings, pin map, restart, eight languages), and the pin map of the board with every pin marked as not confirmed. Compiled, not run on a board.
 - MQTT link of the common base (copied from NEXUSWAVE-FIRMWARE): capabilities, heartbeat and health reports, and orders checked (topic, envelope, destination, time limit), carried out once and answered with `ack`, `nack`, `done` or `failed`. TLS and an account are required unless `mqtt plaintext 1` or `mqtt anonymous 1` (serial port). New setting `ntp_server`, empty by default. The ESP32 client has not run on a board.

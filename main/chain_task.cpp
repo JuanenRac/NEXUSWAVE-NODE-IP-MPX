@@ -21,6 +21,7 @@ namespace {
 constexpr const char* kTag = "nexuswave-chain";
 constexpr std::int64_t kBlockUs = 10000;
 constexpr std::int64_t kReportUs = 10 * 1000 * 1000;
+constexpr std::int64_t kStateUs = 1000 * 1000;
 
 struct Chain {
     AudioChain audio;
@@ -29,6 +30,7 @@ struct Chain {
     UdpInputConfig udp_config;
     UdpInputConfig second_config;
     AudioChainConfig config;
+    IpMpxLinkApp* app = nullptr;
 };
 
 void run(void* argument) {
@@ -45,6 +47,7 @@ void run(void* argument) {
     std::vector<float> composite(chain.config.mpx.sample_rate / (1000000 / kBlockUs));
     std::int64_t next = esp_timer_get_time();
     std::int64_t report = next;
+    std::int64_t state = next;
     std::int64_t busy = 0;
     std::uint32_t blocks = 0;
     std::uint32_t late = 0;
@@ -55,7 +58,13 @@ void run(void* argument) {
         chain.audio.poll(arrived);
         const std::int64_t before = esp_timer_get_time();
         chain.audio.render(composite.data(), composite.size());  // no output driver: the samples are dropped here
+        chain.app->observe(composite.data(), composite.size());
         const std::int64_t now = esp_timer_get_time();
+        // With no port open there is no audio to tell about.
+        if (chain.udp.is_open() && now - state >= kStateUs) {
+            chain.app->report(chain.audio, chain.config);
+            state = now;
+        }
         busy += now - before;
         ++blocks;
         next += kBlockUs;
@@ -82,12 +91,13 @@ void run(void* argument) {
 
 }  // namespace
 
-void start_audio_chain(const Settings& settings) {
+void start_audio_chain(const Settings& settings, IpMpxLinkApp& app) {
     auto* chain = new (std::nothrow) Chain;
     if (chain == nullptr) {
         ESP_LOGE(kTag, "not enough memory for the audio chain");
         return;
     }
+    chain->app = &app;
     if (!parse_audio_input_config(audio_input_start, chain->udp_config, chain->second_config, chain->config)) {
         ESP_LOGE(kTag, "config/audio_input.conf of this image is not valid: the chain is not started");
         delete chain;

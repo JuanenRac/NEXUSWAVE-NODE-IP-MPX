@@ -4,15 +4,19 @@
 // Nothing here opens a connection: the platform gives a LinkClient, hands over what arrives and calls tick().
 // An order is carried out only when its topic, its envelope, its destination, its time limit and its name pass, and
 // only once. No order of this file switches RF on; a node that cannot carry one out refuses it.
+// The readings of a node (telemetry and the status of its chain) go out only when a period is set; off by default.
 
 #pragma once
 
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "health.hpp"
@@ -27,6 +31,11 @@ constexpr const char* kSchemaVersion = "0.0.1";
 constexpr std::size_t kMaxOrderBytes = 20 * 1024;
 constexpr std::uint64_t kHeartbeatMs = 10000;
 constexpr std::uint64_t kHealthMs = 30000;
+// The node is asked for its readings about once a second, so a shorter period would not be kept.
+constexpr std::uint32_t kReadingsMinMs = 1000;
+constexpr std::uint32_t kReadingsMaxMs = 60000;
+constexpr std::size_t kMaxMetrics = 32;
+constexpr std::size_t kMaxChainBytes = 4096;
 
 // The MQTT client of the platform. True when the message was handed to it.
 class LinkClient {
@@ -47,6 +56,13 @@ struct NodeAnswer {
     std::string reason;  // empty: none
 };
 
+// What a node measures, for one telemetry message of the contract.
+struct NodeReadings {
+    std::string type;  // "audio.mpx.status", "audio.source.status" or "audio.processing.status"
+    std::vector<std::pair<std::string, double>> metrics;
+    bool simulated = false;  // true when nothing was measured: the message says so
+};
+
 // What one kind of node adds to the common link.
 class NodeApp {
 public:
@@ -59,6 +75,12 @@ public:
     virtual bool handle(const NodeOrder&, std::vector<NodeAnswer>&) { return false; }
     // False while a restart would cut something that must be stopped first.
     virtual bool may_restart() { return true; }
+    // What the node has measured; false when it has nothing. A node never fills this with made up values.
+    // Called from the thread of tick().
+    virtual bool readings(NodeReadings&) { return false; }
+    // The status of its audio chain (ChainNode of the contract, dated now_ms), or empty when it has none. The contract
+    // has no mark for a simulated status, so a simulated node leaves it empty outside its tests.
+    virtual std::string chain_status(const std::string& /*node_id*/, std::uint64_t /*now_ms*/) { return {}; }
 };
 
 // A node whose own function is not there yet: the common orders only, and its health report says what is missing.
@@ -98,6 +120,13 @@ public:
 
     void set_health(Health health) { health_ = health; }
 
+    // 0, the default, publishes no readings. False, and nothing changes, for a period out of range.
+    bool set_readings_period(std::uint32_t period_ms) {
+        if (period_ms != 0 && (period_ms < kReadingsMinMs || period_ms > kReadingsMaxMs)) return false;
+        readings_period_ms_ = period_ms;
+        return true;
+    }
+
     // Sent on every connection, so that the server lists the node and knows what it takes.
     void on_connected(std::uint64_t uptime_ms, std::optional<std::uint64_t> now_ms) {
         std::string list = "\"identify\",\"restart\"";
@@ -112,6 +141,8 @@ public:
     void tick(std::uint64_t uptime_ms, std::optional<std::uint64_t> now_ms) {
         if (uptime_ms - heartbeat_ms_ >= kHeartbeatMs) heartbeat(uptime_ms, now_ms);
         if (uptime_ms - health_ms_ >= kHealthMs) health(uptime_ms, now_ms);
+        const std::uint32_t period = readings_period_ms_;
+        if (period != 0 && uptime_ms - readings_ms_ >= period) publish_readings(uptime_ms, now_ms);
     }
 
     OrderOutcome on_message(const std::string& where, const std::string& data, bool retained, std::uint64_t uptime_ms,
@@ -215,15 +246,52 @@ private:
                  uptime_ms, now_ms);
     }
 
+    void publish_readings(std::uint64_t uptime_ms, std::optional<std::uint64_t> now_ms) {
+        readings_ms_ = uptime_ms;
+        NodeReadings found;
+        if (app_.readings(found)) telemetry(found, uptime_ms, now_ms);
+        // The server drops a status by its date: without a clock there is none to give.
+        if (!now_ms.has_value()) return;
+        const std::string status = app_.chain_status(node_id_, *now_ms);
+        const std::string where = topic(node_id_, "chain");
+        if (!status.empty() && status.size() <= kMaxChainBytes && !where.empty()) client_.publish(where, status, 1, true);
+    }
+
+    // A value that is not a finite number or has a name outside the contract is left out.
+    void telemetry(const NodeReadings& found, std::uint64_t uptime_ms, std::optional<std::uint64_t> now_ms) {
+        if (found.type != "audio.mpx.status" && found.type != "audio.source.status" && found.type != "audio.processing.status") {
+            return;
+        }
+        std::string metrics;
+        std::size_t count = 0;
+        for (const auto& [name, value] : found.metrics) {
+            if (!metric_name_is_valid(name) || !std::isfinite(value) || count == kMaxMetrics) continue;
+            char number[32];
+            std::snprintf(number, sizeof number, "%.10g", value);
+            metrics += (metrics.empty() ? "" : ",") + json_string(name) + ":" + number;
+            ++count;
+        }
+        if (count == 0) return;
+        envelope(found.type,
+                 "{\"node_id\":" + json_string(node_id_) + ",\"metrics\":{" + metrics + "}" +
+                     (found.simulated ? ",\"simulated\":true}" : "}"),
+                 uptime_ms, now_ms, {}, 0);
+    }
+
+    static bool metric_name_is_valid(const std::string& name) {
+        return !name.empty() && name.size() <= 64 && name.front() >= 'a' && name.front() <= 'z' &&
+               name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") == std::string::npos;
+    }
+
     // The channel of a message type is the type itself, except that dots are levels of the topic.
     void envelope(const std::string& type, const std::string& payload, std::uint64_t uptime_ms, std::optional<std::uint64_t> now_ms,
-                  const std::string& more = {}) {
+                  const std::string& more = {}, int qos = 1) {
         const std::string id = node_id_ + "-" + std::to_string(uptime_ms) + "-" + std::to_string(++sent_);
         const std::string message = std::string("{\"schema_version\":\"") + kSchemaVersion + "\",\"msg_type\":\"" + type +
                                     "\",\"msg_id\":\"" + id + "\",\"timestamp_ms\":" + std::to_string(now_ms.value_or(uptime_ms)) +
                                     ",\"source\":" + json_string(node_id_) + ",\"payload\":" + payload + more + "}";
         const std::string where = topic(node_id_, type);
-        if (!where.empty()) client_.publish(where, message, 1, false);
+        if (!where.empty()) client_.publish(where, message, qos, false);
     }
 
     const std::string node_id_;
@@ -233,6 +301,8 @@ private:
     std::size_t next_ = 0;
     std::atomic<std::uint64_t> heartbeat_ms_{0};
     std::atomic<std::uint64_t> health_ms_{0};
+    std::atomic<std::uint64_t> readings_ms_{0};
+    std::atomic<std::uint32_t> readings_period_ms_{0};
     std::atomic<std::uint32_t> sent_{0};
     std::atomic<Health> health_{Health::kOk};
     std::atomic<bool> restart_{false};

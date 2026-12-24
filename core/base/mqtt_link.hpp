@@ -2,12 +2,16 @@
 // Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>. GPL-3.0-or-later.
 //
 // Nothing here opens a connection. No answer of this file repeats the password. By default a node connects only with
-// TLS and an account: each of the two is switched off on its own, on the serial port, for a bench network.
+// TLS and an account: each of the two is switched off on its own, on the serial port, for a bench network. The node
+// publishes its readings only after `mqtt readings <ms>`; off by default.
 
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
+
+#include "node_link.hpp"
 
 namespace nexuswave {
 
@@ -29,11 +33,20 @@ struct MqttLinkSettings {
     std::string ca;          // PEM of the authority of the installation; when there is one, no other is trusted
     bool plaintext = false;  // lets the node use mqtt://
     bool anonymous = false;  // lets the node connect without user and password
+    std::uint32_t readings_ms = 0;  // period of the readings; 0: not published
 };
+
+// The kept period: a number of milliseconds in range, and anything else is off.
+inline std::uint32_t mqtt_readings_period(const std::string& text) {
+    if (text.empty() || text.size() > 5 || text.find_first_not_of("0123456789") != std::string::npos) return 0;
+    std::uint32_t value = 0;
+    for (const char c : text) value = value * 10 + static_cast<std::uint32_t>(c - '0');
+    return value >= kReadingsMinMs && value <= kReadingsMaxMs ? value : 0;
+}
 
 inline MqttLinkSettings load_mqtt_link(MqttLinkStore& store) {
     return {store.load("user"), store.load("password"), store.load("ca"), store.load("plaintext") == "1",
-            store.load("anonymous") == "1"};
+            store.load("anonymous") == "1", mqtt_readings_period(store.load("readings"))};
 }
 
 // Why the node must not connect with these settings, or nullptr. A mistake means no link, never a weaker one.
@@ -69,20 +82,22 @@ public:
             const MqttLinkSettings link = load_mqtt_link(store_);
             answer = "user=" + link.user + "\npassword=" + (link.password.empty() ? "not set" : "set") +
                      "\nca=" + (link.ca.empty() ? "public authorities" : "set") + "\nplaintext=" + (link.plaintext ? "1" : "0") +
-                     "\nanonymous=" + (link.anonymous ? "1" : "0");
+                     "\nanonymous=" + (link.anonymous ? "1" : "0") + "\nreadings=" + std::to_string(link.readings_ms);
         } else if (key == "user") {
             answer = keep("user", value, kMaxMqttUserBytes);
         } else if (key == "password") {
             answer = keep("password", value, kMaxMqttPasswordBytes);
         } else if ((key == "plaintext" || key == "anonymous") && (value == "0" || value == "1")) {
             answer = keep(key == "plaintext" ? "plaintext" : "anonymous", value == "1" ? value : std::string(), 1);
+        } else if (key == "readings" && (value == "0" || mqtt_readings_period(value) != 0)) {
+            answer = keep("readings", value == "0" ? std::string() : value, 5);
         } else if (key == "ca" && value.empty()) {
             reading_ = true;
             answer = "paste the certificate in PEM";
         } else if (key == "ca" && value == "clear") {
             answer = store_.save("ca", "") ? "saved; used from the next start" : "could not be saved";
         } else {
-            answer = "mqtt show | user [name] | password [secret] | ca | ca clear | plaintext 0|1 | anonymous 0|1";
+            answer = "mqtt show | user [name] | password [secret] | ca | ca clear | plaintext 0|1 | anonymous 0|1 | readings 0|1000-60000";
         }
         return true;
     }
