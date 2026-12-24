@@ -21,6 +21,10 @@ ROOT = Path(__file__).resolve().parents[1]
 PROGRAM = ROOT / "build" / "tests" / "mpx_chain"
 sys.path.insert(0, str(ROOT / "deploy"))
 import install_chain  # noqa: E402
+sys.path.insert(0, str(ROOT / "tests"))
+import schema_check  # noqa: E402
+
+CONTRACT = ROOT / "tests" / "contract" / "nexuswave-server.openapi.json"
 
 
 def packet(head, body):
@@ -198,10 +202,24 @@ class ChainRunTest(unittest.TestCase):
             self.assertEqual(broker.subscribed, "nexuswave/ip-mpx-sim/node/command")
             results = [message["result"] for topic, message in broker.published if topic.endswith("/command/result")]
             self.assertEqual(results, ["ack", "done"])
-            kinds = {message["msg_type"] for _, message in broker.published}
+            kinds = {message.get("msg_type") for _, message in broker.published}
             self.assertLessEqual({"node.capabilities.report", "state.heartbeat", "node.health.report"}, kinds)
-            # No readings and no status of the chain: it is a made up one.
-            self.assertFalse([topic for topic, _ in broker.published if topic.endswith("/chain") or "/audio/" in topic])
+            # The status of the chain with its level meters, marked as simulated; no telemetry.
+            self.assertFalse([topic for topic, _ in broker.published if "/audio/" in topic])
+            chain = [message for topic, message in broker.published if topic == "nexuswave/ip-mpx-sim/chain"]
+            self.assertGreaterEqual(len(chain), 3)
+            document = json.loads(CONTRACT.read_text(encoding="utf-8"))
+            for message in chain:
+                self.assertEqual(schema_check.errors(document, {"$ref": "#/components/schemas/ChainNode"}, message), [])
+                self.assertIs(message["simulated"], True)
+            last = chain[-1]["meters"]
+            # The tone: 0.5 on the left and 0.3 on the right.
+            self.assertAlmostEqual(last["input"]["left"]["peak_dbfs"], -6.02, delta=0.1)
+            self.assertAlmostEqual(last["input"]["right"]["peak_dbfs"], -10.46, delta=0.1)
+            self.assertIs(last["input"]["silence"], False)
+            self.assertAlmostEqual(last["mpx"]["pilot_percent"], 9.0, delta=0.4)
+            self.assertGreater(last["mpx"]["rds_percent"], 1.5)
+            self.assertIn("input=L -6.0 R -10.5 dBFS", done.stderr)
 
             again = subprocess.run([str(PROGRAM), "--rds-file", str(kept), "--set", "seconds=1"], cwd=ROOT,
                                    capture_output=True, text=True, timeout=120, check=False)

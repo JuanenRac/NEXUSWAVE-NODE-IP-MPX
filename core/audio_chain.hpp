@@ -10,6 +10,7 @@
 
 #include "dsp/mpx_generator.hpp"
 #include "dsp/rate_converter.hpp"
+#include "chain_meters.hpp"
 #include "processed_source.hpp"
 #include "rtp_receiver.hpp"
 #include "stream_protection.hpp"
@@ -50,7 +51,7 @@ public:
         buffer_.configure(config.buffer);
         input_.configure(config.network, config.buffer.sample_rate);
         generator_.configure(config.mpx);
-        source_ = std::make_unique<Locked>(mutex_, buffer_, config.buffer.sample_rate);
+        source_ = std::make_unique<Locked>(mutex_, buffer_, config.buffer.sample_rate, meter_);
         dsp::AudioSource* audio = source_.get();
         if (config.process) {
             processed_ = std::make_unique<ProcessedSource>(*source_, config.processor);
@@ -92,6 +93,10 @@ public:
     // RDS stay on air. False, writing nothing, before a successful configure().
     bool render(float* composite, std::size_t count) { return converted_ && generator_.render(*converted_, composite, count); }
 
+    // Measures the audio as it leaves the stream buffer, before any processing. Null: none. Set it while neither thread runs;
+    // the meter is written by the thread that calls render().
+    void set_input_meter(StereoMeter* meter) { meter_ = meter; }
+
     dsp::MpxGenerator& generator() { return generator_; }
     const RtpCounters& rtp_counters() const { return receiver_.counters(); }
     const StreamProtector& protector() const { return protector_; }
@@ -112,21 +117,28 @@ public:
 private:
     class Locked final : public dsp::AudioSource {
     public:
-        Locked(std::mutex& mutex, StreamBuffer& buffer, std::uint32_t rate) : mutex_(mutex), source_(buffer, rate) {}
+        Locked(std::mutex& mutex, StreamBuffer& buffer, std::uint32_t rate, StereoMeter* const& meter)
+            : mutex_(mutex), source_(buffer, rate), meter_(meter) {}
 
         std::uint32_t sample_rate() const override { return source_.sample_rate(); }
 
         std::size_t read(dsp::StereoFrame* frames, std::size_t count) override {
             const std::lock_guard<std::mutex> lock(mutex_);
-            return source_.read(frames, count);
+            const std::size_t got = source_.read(frames, count);
+            if (meter_ != nullptr) {
+                meter_->add(frames, got < count ? got : count);
+            }
+            return got;
         }
 
     private:
         std::mutex& mutex_;
         BufferedAudioSource<dsp::AudioSource, dsp::StereoFrame> source_;
+        StereoMeter* const& meter_;
     };
 
     std::mutex mutex_;
+    StereoMeter* meter_ = nullptr;
     StreamBuffer buffer_;
     NetworkInput input_{buffer_};
     RtpReceiver receiver_{input_};

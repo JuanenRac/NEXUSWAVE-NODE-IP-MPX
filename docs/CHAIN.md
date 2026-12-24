@@ -50,8 +50,15 @@ SIMULATED rds pi=C201 pty=10 tp=1 ta=0 ps="..." radiotext="..." clock=HH:MMUTC+6
 
 The second line is what the monitor decodes from the composite, so it is the proof that the text went through. `clock=`
 stays `none` until a minute begins with the clock of the computer synchronised to a time server (`timedatectl`): without
-that, no group 4A is sent. The node sends no readings and no status of its chain to the server, as everything in it is
-made up. The order to restart it is refused. `--unlink-studio --apply` undoes all of this.
+that, no group 4A is sent. The order to restart it is refused. `--unlink-studio --apply` undoes all of this.
+
+## Level meters
+
+While it is linked, the chain also publishes its status every `meters_ms` (500) to `nexuswave/ip-mpx-sim/chain`, marked
+`simulated`: peak and RMS of the input left and right, silence, clipped samples, and the deviation, pilot and RDS that
+the analyser of NEXUSWAVE-NODE-MONITOR (a locked copy, `monitor.lock`) reads from the composite. They are computed, not
+measured on equipment. NEXUSWAVE-SERVER and NEXUSWAVE-STUDIO must be versions that know the meters; an older server
+leaves the whole message out. The journal line shows the input levels too (`input=L -6.0 R -10.5 dBFS`).
 
 ## Settings
 
@@ -80,4 +87,4 @@ standard output; RTP and sound devices are for Linux.
 
 ## Not in this chain yet
 
-The readings and the status of the chain are not sent to NEXUSWAVE-SERVER, so Studio shows the node but no levels of it.
+No telemetry messages (`audio.mpx.status`) are sent to the server: only the status of the chain.

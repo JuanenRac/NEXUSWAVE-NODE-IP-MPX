@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Level meters of the simulated chain: while linked to the server it publishes its status every `meters_ms` marked as simulated, with peak and RMS of the input left and right, silence, clipped samples, and the deviation, pilot and RDS read back from the composite by a locked copy of the analyser of NEXUSWAVE-NODE-MONITOR. The journal shows the input levels. Contract copy updated.
 - The node and the chain on a computer take the order `rds.apply` of NEXUSWAVE-STUDIO: the RDS settings are checked with the rules of the DSP library, put in use in the modulator and kept for the next start (the settings store on the chip, a file on a computer). Tried with host tests and a double of the client and of the broker; not on a board.
 - The modulator is given the time only from a synchronised clock, so the clock time group (4A) goes on air only then; the chain has the key `rds_clock`.
 - `deploy/install_chain.py`: the service is left stopped and does not start with the computer; `--check` also answers for a stopped one. `--link-studio` runs a broker of its own on the loopback and sets NEXUSWAVE-SERVER to it when it has none, and `--unlink-studio` undoes it.

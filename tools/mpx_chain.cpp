@@ -26,6 +26,7 @@
 #include <iostream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -44,9 +45,12 @@
 #include "../core/udp_input.hpp"
 #include "../core/utc_feed.hpp"
 #endif
+#include "../core/chain_meters.hpp"
+#include "../core/chain_status.hpp"
 #include "../core/dsp/mpx_generator.hpp"
 #include "../core/dsp/processor_profile.hpp"
 #include "../core/dsp/rate_converter.hpp"
+#include "../core/mpx_analyzer.hpp"
 #include "../core/processed_source.hpp"
 
 namespace {
@@ -408,7 +412,8 @@ int main(int argc, char** argv) {
 
     Settings settings{{"input", "tone"},       {"file", ""},      {"loop", "off"},    {"processor", "safe"},
                       {"pre_emphasis_us", "50"}, {"rds_pi", ""},  {"rds_ps", ""},     {"rds_text", ""},
-                      {"rds_clock", "on"},  {"output", "off"},       {"device", "off"}, {"seconds", "0"},   {"report_s", "10"}};
+                      {"rds_clock", "on"},  {"output", "off"},       {"device", "off"}, {"seconds", "0"},   {"report_s", "10"},
+                      {"meters_ms", "500"}, {"silence_dbfs", "-60"}};
     std::string text;
     if (!read_text(config_path, text)) {
         return fail("cannot read " + config_path);
@@ -441,6 +446,19 @@ int main(int argc, char** argv) {
     if (to_file && seconds == 0) {
         return fail("a file as output needs seconds above 0");
     }
+    unsigned long meters_ms = 0;
+    unsigned long silence_below = 0;
+    const std::string& silence_text = settings["silence_dbfs"];
+    if (!whole_number(settings["meters_ms"], meters_ms) || (meters_ms != 0 && (meters_ms < 250 || meters_ms > 60000)) ||
+        meters_ms % 10 != 0 || silence_text.size() < 2 || silence_text[0] != '-' ||
+        !whole_number(silence_text.substr(1), silence_below) || silence_below > 119) {
+        return fail("meters_ms is 0 or 250 to 60000 in steps of 10, and silence_dbfs -1 to -119");
+    }
+    const double silence_dbfs = -static_cast<double>(silence_below);
+    nexuswave::StereoMeter input_meter;
+    nexuswave::MpxAnalyzer analyzer;
+    analyzer.configure(kRate);
+
     nexuswave::dsp::ProcessorProfile profile;
     const bool process = settings["processor"] != "off";
     if (process && !nexuswave::dsp::built_in_profile(settings["processor"], profile)) {
@@ -457,6 +475,7 @@ int main(int argc, char** argv) {
 
     ToneSource tone;
     FileSource file;
+    std::unique_ptr<nexuswave::MeteredSource> metered;
     std::unique_ptr<nexuswave::ProcessedSource> processed;
     std::unique_ptr<nexuswave::dsp::RateConvertingSource> converted;
 #ifndef _WIN32
@@ -480,6 +499,7 @@ int main(int argc, char** argv) {
         config.mpx.pre_emphasis_us = mpx.pre_emphasis_us;
         config.process = process;
         config.processor = profile.settings;
+        chain.set_input_meter(&input_meter);
         if (!chain.configure(config)) {
             return fail("the settings of " + rtp_path + " are not valid");
         }
@@ -498,6 +518,8 @@ int main(int argc, char** argv) {
             }
             source = &file;
         }
+        metered = std::make_unique<nexuswave::MeteredSource>(*source, input_meter);
+        source = metered.get();
         if (process) {
             processed = std::make_unique<nexuswave::ProcessedSource>(*source, profile.settings);
             source = processed.get();
@@ -542,6 +564,7 @@ int main(int argc, char** argv) {
         generator->rds().set_config(ordered);
     }
     std::unique_ptr<nexuswave::NodeLink> node;
+    std::string node_id_of_link;
     std::unique_ptr<nexuswave::LoopbackMqtt> broker;
     const auto uptime = [] { return milliseconds_of(std::chrono::steady_clock::now().time_since_epoch()); };
     const auto wall = [] { return milliseconds_of(std::chrono::system_clock::now().time_since_epoch()); };
@@ -569,6 +592,7 @@ int main(int argc, char** argv) {
         // The password is one line of its file.
         password.erase(password.find_last_not_of(" \t\r\n") + 1);
         const std::string node_id = link["node_id"];
+        node_id_of_link = node_id;
         broker = std::make_unique<nexuswave::LoopbackMqtt>(
             nexuswave::LoopbackMqtt::Settings{static_cast<std::uint16_t>(port), node_id, link["user"], password,
                                               "nexuswave/" + node_id + "/node/command"},
@@ -604,6 +628,10 @@ int main(int argc, char** argv) {
     std::vector<float> composite(kBlock);
     auto next = std::chrono::steady_clock::now();
     float peak = 0.0F;
+    nexuswave::ChainMeter chain_meter;
+    std::optional<nexuswave::InputLevels> heard;
+    std::uint64_t clipped_seen = 0;
+    const unsigned long long meter_blocks = meters_ms / 10;
     for (unsigned long long block = 0; seconds == 0 || block < seconds * 100ULL; ++block) {
 #ifndef _WIN32
         if (broker) {
@@ -642,6 +670,44 @@ int main(int argc, char** argv) {
         if (!outputs.write(composite.data(), composite.size())) {
             return fail("the output was closed");
         }
+        chain_meter.observe(composite.data(), composite.size());
+        analyzer.process(composite.data(), composite.size());
+        // Every meters_ms: what came in and what went out. Sent to the server only when linked, marked as simulated.
+        if (meter_blocks != 0 && (block + 1) % meter_blocks == 0) {
+            const nexuswave::MpxReport measured = analyzer.finish_window();
+            const nexuswave::dsp::MpxCounters& counted = generator->counters();
+            nexuswave::ChainMeterReadings readings;
+            readings.window_ms = static_cast<std::uint32_t>(meters_ms);
+            readings.input = input_meter.take(silence_dbfs);
+            heard = readings.input;
+            // A configuration given again starts the counters from zero.
+            const std::uint64_t clipped = counted.audio_clipped >= clipped_seen ? counted.audio_clipped - clipped_seen
+                                                                                : counted.audio_clipped;
+            clipped_seen = counted.audio_clipped;
+            readings.mpx = nexuswave::MpxLevels{measured.deviation_khz, measured.pilot_percent, measured.rds_percent, clipped};
+#ifndef _WIN32
+            if (broker && broker->ready()) {
+                const nexuswave::dsp::RdsConfig& rds_now = generator->rds().config();
+                const bool has_rds = generator->rds().configured();
+                // The status accepts printable ASCII only: any other letter of the name is shown as '?'.
+                std::string ps = has_rds && !rds_now.scroll ? rds_now.ps : std::string();
+                for (char& letter : ps) {
+                    letter = letter >= 0x20 && letter <= 0x7E ? letter : '?';
+                }
+                const nexuswave::ChainStatus status = chain_meter.snapshot(
+                    node_id_of_link, counted, generator->config().limiter,
+                    network ? chain.stream_counters() : nexuswave::RtpCounters{},
+                    network ? chain.buffer().correction_ppm() : 0.0, has_rds ? rds_now.pi : 0,
+                    ps.substr(0, 8), wall());
+                std::string plain;
+                std::string full;
+                if (nexuswave::chain_status_to_json(status, plain) &&
+                    nexuswave::chain_status_with_meters(plain, true, readings, full)) {
+                    broker->publish("nexuswave/" + node_id_of_link + "/chain", full, 1, true);
+                }
+            }
+#endif
+        }
         if ((block + 1) % (report * 100ULL) == 0) {
             const nexuswave::dsp::MpxCounters& counters = generator->counters();
             unsigned long long packets = 0;
@@ -657,11 +723,16 @@ int main(int argc, char** argv) {
 #else
             const char* clock_state = "not_synchronised";
 #endif
+            char input_text[64] = "no data";
+            if (heard) {
+                std::snprintf(input_text, sizeof input_text, "L %.1f R %.1f dBFS%s", heard->left.peak_dbfs,
+                              heard->right.peak_dbfs, heard->silence ? " silence" : "");
+            }
             std::fprintf(stderr,
                          "mpx_chain: SIMULATED t=%llus peak=%.1fkHz silent_frames=%llu clipped=%llu rtp_packets=%llu "
-                         "rtp_lost=%llu clock=%s\n",
+                         "rtp_lost=%llu clock=%s input=%s\n",
                          (block + 1) / 100ULL, peak * 75.0, static_cast<unsigned long long>(counters.underrun),
-                         static_cast<unsigned long long>(counters.audio_clipped), packets, lost, clock_state);
+                         static_cast<unsigned long long>(counters.audio_clipped), packets, lost, clock_state, input_text);
             peak = 0.0F;
         }
         if (paced) {
