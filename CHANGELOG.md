@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Network audio input, toward AES67 (without PTP): multicast groups of 239.0.0.0/8 (switch `multicast`, off), a reader of SDP descriptions (`mpx_chain --sdp`), streams of up to 8 channels of which the first two are played, and the interarrival jitter of the arrivals (switch `jitter_stats`). Tried on the loopback and in host tests, not with AES67 equipment or on a board.
+- Firmware: room for 64 waiting datagrams and 128 read per block, so that packets of 1 ms or less are not dropped, and the audio port is tried again when the network is not up yet. Not run on a board.
+
 ## [0.0.4] - Whole FM chain on a computer and level meters
 
 - Level meters of the simulated chain: while linked to the server it publishes its status every `meters_ms` marked as simulated, with peak and RMS of the input left and right, silence, clipped samples, and the deviation, pilot and RDS read back from the composite by a locked copy of the analyser of NEXUSWAVE-NODE-MONITOR. The journal shows the input levels. Contract copy updated.

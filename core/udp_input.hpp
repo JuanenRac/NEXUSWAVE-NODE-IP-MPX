@@ -26,6 +26,8 @@ struct UdpInputConfig {
     bool any_interface = false;            // must be true to listen on 0.0.0.0
     std::uint16_t port = 5004;             // 0 lets the system choose one; 1 to 1023 are refused
     std::string source;                    // the one sender accepted; empty: any sender of a local address
+    bool multicast = false;                // off by default: no group is joined, whatever `group` says
+    std::string group;                     // multicast group of 239.0.0.0/8 to join on bind_address; empty: unicast only
 };
 
 // The number of a dotted IPv4 address; false when the text is not one.
@@ -38,11 +40,16 @@ inline bool ipv4_number(const std::string& text, std::uint32_t& out) {
     return true;
 }
 
-// The address and the sender of a configuration. Public, multicast and broadcast addresses are refused.
+// The address, the sender and the group of a configuration. Public and broadcast addresses are refused, and a multicast
+// group outside 239.0.0.0/8.
 inline bool udp_addresses_are_safe(const UdpInputConfig& config) {
     std::uint32_t bind = 0;
     std::uint32_t source = 0;
     if (!ipv4_number(config.bind_address, bind) || !(ipv4_is_local_host(bind) || (bind == 0 && config.any_interface))) {
+        return false;
+    }
+    std::uint32_t group = 0;
+    if (!config.group.empty() && !(ipv4_number(config.group, group) && ipv4_is_scoped_group(group))) {
         return false;
     }
     return config.source.empty() || (ipv4_number(config.source, source) && ipv4_is_local_host(source));
@@ -75,11 +82,33 @@ public:
         if (socket_ < 0) {
             return false;
         }
+        const in_addr interface_address = address.sin_addr;
+        const bool joins = config.multicast && !config.group.empty();
+        in_addr group{};
+        if (joins) {
+            inet_pton(AF_INET, config.group.c_str(), &group);
+            // Bound to the group, the socket takes nothing but the datagrams sent to it. On the chip it is bound to any
+            // address: that is the form of its network stack that has been relied on.
+#ifdef ESP_PLATFORM
+            address.sin_addr.s_addr = htonl(INADDR_ANY);
+#else
+            address.sin_addr = group;
+#endif
+        }
         socklen_t length = sizeof(address);
         if (::bind(socket_, reinterpret_cast<const sockaddr*>(&address), length) != 0 ||
             ::getsockname(socket_, reinterpret_cast<sockaddr*>(&address), &length) != 0) {
             close();
             return false;
+        }
+        if (joins) {
+            ip_mreq membership{};
+            membership.imr_multiaddr = group;
+            membership.imr_interface = interface_address;  // 0.0.0.0: the interface the system chooses
+            if (::setsockopt(socket_, IPPROTO_IP, IP_ADD_MEMBERSHIP, &membership, sizeof(membership)) != 0) {
+                close();
+                return false;
+            }
         }
         port_ = ntohs(address.sin_port);
         return true;

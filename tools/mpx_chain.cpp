@@ -2,7 +2,7 @@
 // RDS, the MPX composite, and from there the standard output, a file or a sound device.
 // Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>. GPL-3.0-or-later.
 //
-//   mpx_chain [--config FILE] [--rtp-config FILE] [--link FILE [--link-password-file FILE]] [--rds-file FILE]
+//   mpx_chain [--config FILE] [--rtp-config FILE] [--sdp FILE] [--link FILE [--link-password-file FILE]] [--rds-file FILE]
 //             [--set key=value ...]
 //
 // --link joins the chain to the MQTT broker of this computer as a node of NEXUSWAVE-SERVER, so that the RDS settings
@@ -387,12 +387,13 @@ int main(int argc, char** argv) {
     std::string rds_path;
     std::string config_path = "config/chain_run.conf";
     std::string rtp_path = "config/audio_input.conf";
+    std::string sdp_path;
     std::vector<std::string> overrides;
     for (int i = 1; i < argc; i += 2) {
         const std::string name = argv[i];
         if (i + 1 >= argc || (name != "--config" && name != "--rtp-config" && name != "--set" && name != "--link" &&
-                              name != "--link-password-file" && name != "--rds-file")) {
-            return fail("usage: mpx_chain [--config FILE] [--rtp-config FILE] [--link FILE [--link-password-file FILE]] "
+                              name != "--link-password-file" && name != "--rds-file" && name != "--sdp")) {
+            return fail("usage: mpx_chain [--config FILE] [--rtp-config FILE] [--sdp FILE] [--link FILE [--link-password-file FILE]] "
                         "[--rds-file FILE] [--set key=value ...]");
         }
         if (name == "--link") {
@@ -403,6 +404,8 @@ int main(int argc, char** argv) {
             rds_path = argv[i + 1];
         } else if (name == "--config") {
             config_path = argv[i + 1];
+        } else if (name == "--sdp") {
+            sdp_path = argv[i + 1];
         } else if (name == "--rtp-config") {
             rtp_path = argv[i + 1];
         } else {
@@ -484,6 +487,9 @@ int main(int argc, char** argv) {
     nexuswave::UdpInput second;
 #endif
     const bool network = input == "rtp";
+    if (!sdp_path.empty() && !network) {
+        return fail("--sdp needs input = rtp");
+    }
     std::string error;
     if (network) {
 #ifdef _WIN32
@@ -496,6 +502,17 @@ int main(int argc, char** argv) {
             return fail("cannot use " + rtp_path);
         }
         udp_config.listen = true;
+        if (!sdp_path.empty()) {
+            // The description of the sender overrides the format, the port and the group of the settings.
+            nexuswave::SdpStream stream;
+            if (!read_text(sdp_path, text) || !nexuswave::parse_sdp(text, stream) ||
+                !nexuswave::apply_sdp(stream, udp_config, config)) {
+                return fail("cannot use " + sdp_path + " (a multicast group needs multicast = on in " + rtp_path + ")");
+            }
+            std::fprintf(stderr, "mpx_chain: SDP \"%s\": L%u/%u/%u port %u; its clock reference is not followed (no PTP)\n",
+                         stream.name.c_str(), static_cast<unsigned>(stream.bits), static_cast<unsigned>(stream.sample_rate),
+                         static_cast<unsigned>(stream.channels), static_cast<unsigned>(stream.port));
+        }
         config.mpx.pre_emphasis_us = mpx.pre_emphasis_us;
         config.process = process;
         config.processor = profile.settings;
@@ -654,9 +671,9 @@ int main(int argc, char** argv) {
             const auto now = static_cast<std::uint64_t>(
                 std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch())
                     .count());
-            udp.poll(chain, 64, 0, now);
+            udp.poll(chain, 128, 0, now);
             if (second.is_open()) {
-                second.poll(chain, 64, 1, now);
+                second.poll(chain, 128, 1, now);
             }
             chain.poll(now);
             chain.render(composite.data(), composite.size());
@@ -712,8 +729,14 @@ int main(int argc, char** argv) {
             const nexuswave::dsp::MpxCounters& counters = generator->counters();
             unsigned long long packets = 0;
             unsigned long long lost = 0;
+            unsigned long long reordered = 0;
+            unsigned long long duplicates = 0;
+            double jitter_us = 0.0;
 #ifndef _WIN32
             if (network) {
+                reordered = chain.stream_counters().reordered;
+                duplicates = chain.stream_counters().duplicates;
+                jitter_us = chain.jitter_us();
                 packets = chain.stream_counters().packets;
                 lost = chain.stream_counters().lost;
             }
@@ -730,9 +753,10 @@ int main(int argc, char** argv) {
             }
             std::fprintf(stderr,
                          "mpx_chain: SIMULATED t=%llus peak=%.1fkHz silent_frames=%llu clipped=%llu rtp_packets=%llu "
-                         "rtp_lost=%llu clock=%s input=%s\n",
+                         "rtp_lost=%llu rtp_reordered=%llu rtp_duplicates=%llu rtp_jitter_us=%.0f clock=%s input=%s\n",
                          (block + 1) / 100ULL, peak * 75.0, static_cast<unsigned long long>(counters.underrun),
-                         static_cast<unsigned long long>(counters.audio_clipped), packets, lost, clock_state, input_text);
+                         static_cast<unsigned long long>(counters.audio_clipped), packets, lost, reordered, duplicates,
+                         jitter_us, clock_state, input_text);
             peak = 0.0F;
         }
         if (paced) {

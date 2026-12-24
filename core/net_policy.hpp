@@ -32,6 +32,9 @@ inline Ipv4Kind ipv4_kind(std::uint32_t address) {
     return Ipv4Kind::kOther;  // public and reserved addresses
 }
 
+// A multicast group of the administratively scoped range, 239.0.0.0/8 (RFC 2365), where AES67 streams are sent.
+inline bool ipv4_is_scoped_group(std::uint32_t address) { return (address >> 24) == 239; }
+
 // A single machine of this network: loopback, private or link-local.
 inline bool ipv4_is_local_host(std::uint32_t address) {
     const Ipv4Kind kind = ipv4_kind(address);

@@ -246,6 +246,76 @@ static void test_datagrams_from_a_socket() {
     CHECK(!input.is_open() && input.poll(chain) == 0);
 }
 
+// The stream of an AES67 description goes into the settings, and a multicast group is joined on the loopback.
+static void test_a_multicast_stream_from_its_description() {
+    nexuswave::SdpStream stream;
+    CHECK(nexuswave::parse_sdp("v=0\nc=IN IP4 239.69.11.44/1\nm=audio 5004 RTP/AVP 96\na=rtpmap:96 L24/48000/2\n", stream));
+    UdpInputConfig udp;
+    AudioChainConfig config;
+    CHECK(!nexuswave::apply_sdp(stream, udp, config));  // multicast is off as delivered
+    udp.multicast = true;
+    CHECK(nexuswave::apply_sdp(stream, udp, config));
+    CHECK(udp.group == "239.69.11.44" && udp.port == 5004 && !udp.listen);
+    for (const char* refused : {"224.0.0.1", "8.8.8.8", "255.255.255.255"}) {
+        nexuswave::SdpStream other = stream;
+        other.connection = refused;
+        CHECK(!nexuswave::apply_sdp(other, udp, config));
+        UdpInputConfig direct;
+        direct.group = refused;
+        CHECK(!nexuswave::udp_addresses_are_safe(direct));
+    }
+    CHECK(udp.group == "239.69.11.44");
+
+    AudioChain chain;
+    CHECK(chain.configure(config));
+    UdpInput input;
+    udp.listen = true;
+    udp.port = 0;
+    CHECK(input.open(udp));
+    const int sender = ::socket(AF_INET, SOCK_DGRAM, 0);
+    in_addr loopback{};
+    CHECK(inet_pton(AF_INET, "127.0.0.1", &loopback) == 1);
+    CHECK(::setsockopt(sender, IPPROTO_IP, IP_MULTICAST_IF, &loopback, sizeof(loopback)) == 0);
+    sockaddr_in to{};
+    to.sin_family = AF_INET;
+    to.sin_port = htons(input.port());
+    CHECK(inet_pton(AF_INET, "239.69.11.44", &to.sin_addr) == 1);
+    const auto packet = tone_packet(0);
+    CHECK(::sendto(sender, packet.data(), packet.size(), 0, reinterpret_cast<const sockaddr*>(&to), sizeof(to)) > 0);
+    for (int tries = 0; chain.rtp_counters().packets == 0 && tries < 1000; ++tries) {
+        input.poll(chain);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK(chain.rtp_counters().packets == 1);
+    ::close(sender);
+}
+
+static void test_the_switches_of_the_network_features() {
+    UdpInputConfig udp;
+    UdpInputConfig second;
+    AudioChainConfig config;
+    CHECK(!udp.listen && !udp.multicast && config.measure_jitter);
+    CHECK(nexuswave::parse_audio_input_config("multicast = on\nudp_group = 239.69.1.1\njitter_stats = off\n", udp, second,
+                                              config));
+    CHECK(udp.multicast && second.multicast && udp.group == "239.69.1.1" && !config.measure_jitter && !udp.listen);
+    CHECK(!nexuswave::parse_audio_input_config("multicast = yes\n", udp, second, config));
+    CHECK(!nexuswave::parse_audio_input_config("udp_group = 224.1.1.1\n", udp, second, config));
+    AudioChain chain;
+    CHECK(chain.configure(config));
+    for (int i = 0; i < 20; ++i) {
+        const auto packet = tone_packet(i);
+        chain.on_datagram(packet.data(), packet.size(), 0, 1000000 + static_cast<std::uint64_t>(i) * 17000);
+    }
+    CHECK(chain.jitter_us() == 0.0);
+    config.measure_jitter = true;
+    CHECK(chain.configure(config));
+    for (int i = 0; i < 20; ++i) {
+        const auto packet = tone_packet(i);
+        chain.on_datagram(packet.data(), packet.size(), 0, 1000000 + static_cast<std::uint64_t>(i) * 17000);
+    }
+    CHECK(chain.jitter_us() > 0.0);
+}
+
 // Two sockets, the same stream on both; each path loses a different third of the packets.
 static void test_two_paths_through_sockets() {
     AudioChainConfig chain_config;
@@ -317,6 +387,8 @@ int main() {
     test_datagrams_from_a_socket();
     test_the_sender_of_a_datagram_is_checked();
     test_two_paths_through_sockets();
+    test_a_multicast_stream_from_its_description();
+    test_the_switches_of_the_network_features();
     std::printf(failures == 0 ? "OK\n" : "%d failures\n", failures);
     return failures == 0 ? 0 : 1;
 }
