@@ -31,7 +31,7 @@ GPL-3.0-or-later - see LICENSE
 
 ---
 
-**Où en est le projet :** version 0.0.3. Au-delà de l'ébauche, il y a les premières pièces de la chaîne audio, essayées seulement avec des tests automatiques et en simulation ; les autres fonctions décrites ci-dessous sont prévues. Rien n'a été essayé sur du matériel réel.
+**Où en est le projet :** version 0.0.3. Pour l'instant, il y a les premières pièces de la chaîne audio, essayées seulement avec des tests automatiques et en simulation ; les autres fonctions décrites ci-dessous sont prévues. Rien n'a été essayé sur du matériel réel.
 
 | | |
 |---|---|
@@ -46,10 +46,10 @@ Le premier nœud de l'écosystème : il reçoit l'audio par IP, le traite et dé
 ## Captures d'écran
 
 <p align="center">
-  <img src="docs/screenshots/ip-mpx-panel.png" alt="La page statique du panneau ouverte dans un navigateur. C'est une ébauche : aucune donnée ne lui parvient et le micrologiciel ne la sert pas encore." width="50%">
+  <img src="docs/screenshots/ip-mpx-panel.png" alt="La page statique du panneau ouverte dans un navigateur. C'est une première version statique : aucune donnée ne lui parvient et le micrologiciel ne la sert pas encore." width="50%">
 </p>
 
-<p align="center"><em>La page statique du panneau ouverte dans un navigateur. C'est une ébauche : aucune donnée ne lui parvient et le micrologiciel ne la sert pas encore.</em></p>
+<p align="center"><em>La page statique du panneau ouverte dans un navigateur. C'est une première version statique : aucune donnée ne lui parvient et le micrologiciel ne la sert pas encore.</em></p>
 
 ## État du projet
 
