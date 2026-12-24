@@ -31,7 +31,7 @@ GPL-3.0-or-later - see LICENSE
 
 ---
 
-**Dónde está:** versión 0.0.3. Además del esqueleto hay las primeras piezas de la cadena de audio, probadas solo con pruebas automáticas y en simulación; el resto de las funciones de abajo están previstas. Nada se ha probado en hardware real.
+**Dónde está:** versión 0.0.3. Por ahora hay las primeras piezas de la cadena de audio, probadas solo con pruebas automáticas y en simulación; el resto de las funciones de abajo están previstas. Nada se ha probado en hardware real.
 
 | | |
 |---|---|
@@ -46,10 +46,10 @@ El primer nodo del ecosistema: recibe audio por IP, lo procesa y entrega MPX est
 ## Capturas de pantalla
 
 <p align="center">
-  <img src="docs/screenshots/ip-mpx-panel.png" alt="La página estática del panel abierta en un navegador. Es un esqueleto: no le llegan datos y el firmware todavía no la sirve." width="50%">
+  <img src="docs/screenshots/ip-mpx-panel.png" alt="La página estática del panel abierta en un navegador. Es una primera versión estática: no le llegan datos y el firmware todavía no la sirve." width="50%">
 </p>
 
-<p align="center"><em>La página estática del panel abierta en un navegador. Es un esqueleto: no le llegan datos y el firmware todavía no la sirve.</em></p>
+<p align="center"><em>La página estática del panel abierta en un navegador. Es una primera versión estática: no le llegan datos y el firmware todavía no la sirve.</em></p>
 
 ## Estado del proyecto
 

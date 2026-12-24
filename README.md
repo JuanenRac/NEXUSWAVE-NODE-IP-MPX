@@ -31,7 +31,7 @@ GPL-3.0-or-later - see LICENSE
 
 ---
 
-**Where it stands:** version 0.0.3. Beyond the skeleton there are the first pieces of the audio chain, tried only with automated tests and in simulation; the rest of the features below are planned. Nothing has been tried on real hardware.
+**Where it stands:** version 0.0.3. So far there are the first pieces of the audio chain, tried only with automated tests and in simulation; the rest of the features below are planned. Nothing has been tried on real hardware.
 
 | | |
 |---|---|
@@ -46,10 +46,10 @@ The first node of the ecosystem: it receives audio over IP, processes it and del
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/ip-mpx-panel.png" alt="The static panel page opened in a browser. It is a skeleton: no data reaches it and the firmware does not serve it yet." width="50%">
+  <img src="docs/screenshots/ip-mpx-panel.png" alt="The static panel page opened in a browser. It is a first static version: no data reaches it and the firmware does not serve it yet." width="50%">
 </p>
 
-<p align="center"><em>The static panel page opened in a browser. It is a skeleton: no data reaches it and the firmware does not serve it yet.</em></p>
+<p align="center"><em>The static panel page opened in a browser. It is a first static version: no data reaches it and the firmware does not serve it yet.</em></p>
 
 ## Project status
 

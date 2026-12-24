@@ -20,5 +20,5 @@
   "parent": null,
   "native_version": "0.0.3",
   "build": "cmake -S tests -B build/tests && cmake --build build/tests && ctest --test-dir build/tests",
-  "notes": "Skeleton with a clock drift buffer tried only in simulation. Nothing has been tried on real hardware."
+  "notes": "RTP audio input with clock drift buffer, redundant paths, AUDIO-DSP library and chain status publishing, tried only in simulation on a PC; the ESP32-P4-ETH firmware has network, settings and signed updates and has not run on the board. Nothing has been tried on real hardware."
 }
