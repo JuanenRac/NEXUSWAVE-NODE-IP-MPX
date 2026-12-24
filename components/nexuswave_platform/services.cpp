@@ -23,6 +23,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "network.hpp"
+#include "panel.hpp"
 #include "sdkconfig.h"
 #include "update_key.hpp"
 
@@ -46,7 +47,9 @@ public:
         updater_.set_policy(policy_of(settings_));
     }
 
-    void start() {
+    void start(NodeApp& app) {
+        add_panel_commands(config_);  // before the console starts
+        start_panel(config_, settings_, identity_, status_, app, config_mutex_);
         xTaskCreate([](void* self) { static_cast<Services*>(self)->console(); }, "console", 12288, this, 3, nullptr);
         if (settings_.direct_updates()) start_http();
         if (settings_.github_updates()) {
@@ -109,7 +112,11 @@ private:
         for (;;) {
             if (uart_read_bytes(kConsole, &byte, 1, portMAX_DELAY) != 1) continue;
             if (byte == '\r' || byte == '\n') {
+                // The web panel reads and changes the same settings. An update takes long and uses its own lock.
+                std::unique_lock<std::mutex> lock(config_mutex_, std::defer_lock);
+                if (line.find("update github") == std::string::npos) lock.lock();
                 const std::string answer = run_command(line, config_, *this);
+                if (lock.owns_lock()) lock.unlock();
                 if (!answer.empty()) std::printf("%s\n", answer.c_str());
                 line.clear();
             } else if (line.size() <= kMaxCommandBytes) {
@@ -193,19 +200,20 @@ private:
         ESP_LOGI(kTag, "direct updates on: port %u", static_cast<unsigned>(config.server_port));
     }
 
-    ConfigStore& config_;  // written by the console task only
+    ConfigStore& config_;  // written by the console and the panel, under config_mutex_
     const Settings settings_;  // the settings of this start: what the services use
     const Identity identity_;
     const Status status_;
     Updater updater_;
     std::mutex mutex_;  // one update or roll back at a time
+    std::mutex config_mutex_;
 };
 
 }  // namespace
 
-void start_services(ConfigStore& config, const Settings& settings, const Identity& identity, const Status& status, OtaSlots& slots) {
+void start_services(ConfigStore& config, const Settings& settings, const Identity& identity, const Status& status, OtaSlots& slots, NodeApp& app) {
     static Services services(config, settings, identity, status, slots);
-    services.start();
+    services.start(app);
 }
 
 }  // namespace nexuswave::esp

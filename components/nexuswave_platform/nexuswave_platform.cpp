@@ -183,8 +183,10 @@ const Settings& start_node(const char* component, const Settings& first_settings
     status.pending_confirmation = slots.pending_confirmation();
     ESP_LOGI(kTag, "status %s", status_json(status).c_str());
     add_link_commands();  // before the console starts
-    start_services(config, settings, identity, status, slots);
-    start_link(settings, status.health, app);
+    static NodeApp common;
+    NodeApp& node = app != nullptr ? *app : common;
+    start_services(config, settings, identity, status, slots, node);
+    start_link(settings, status.health, &node);
     return settings;
 }
 

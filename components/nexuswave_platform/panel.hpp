@@ -1,0 +1,22 @@
+// NEXUSWAVE-FIRMWARE - the web panel of the node over HTTPS. Not yet run on a board.
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>. GPL-3.0-or-later.
+
+#pragma once
+
+#include <mutex>
+
+#include "identity.hpp"
+#include "node_config.hpp"
+#include "node_link.hpp"
+
+namespace nexuswave::esp {
+
+// Adds the `panel` commands of the serial port. Called before the console starts.
+void add_panel_commands(ConfigStore& config);
+
+// Serves the panel on port 443 with a certificate the node makes for itself. Only with web_panel 1. config_mutex is
+// held while a request reads or changes the settings. app must live as long as the node.
+void start_panel(ConfigStore& config, const Settings& settings, const Identity& identity, const Status& status, NodeApp& app,
+                 std::mutex& config_mutex);
+
+}  // namespace nexuswave::esp

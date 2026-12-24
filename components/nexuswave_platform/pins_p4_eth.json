@@ -1,0 +1,30 @@
+{
+  "board": "Waveshare ESP32-P4-ETH",
+  "confirmed_on_board": false,
+  "pins": [
+    {"group": "ethernet", "signal": "mdc", "gpio": 31, "source": "schematic", "used_by_firmware": true, "confirmed_on_board": false},
+    {"group": "ethernet", "signal": "mdio", "gpio": 52, "source": "schematic", "used_by_firmware": true, "confirmed_on_board": false},
+    {"group": "ethernet", "signal": "phy_reset", "gpio": 51, "source": "schematic", "used_by_firmware": true, "confirmed_on_board": false},
+    {"group": "ethernet", "signal": "ref_clock", "gpio": 50, "source": "schematic", "used_by_firmware": true, "confirmed_on_board": false},
+    {"group": "ethernet", "signal": "tx_enable", "gpio": 49, "source": "schematic", "used_by_firmware": true, "confirmed_on_board": false},
+    {"group": "ethernet", "signal": "txd0", "gpio": 34, "source": "schematic", "used_by_firmware": true, "confirmed_on_board": false},
+    {"group": "ethernet", "signal": "txd1", "gpio": 35, "source": "schematic", "used_by_firmware": true, "confirmed_on_board": false},
+    {"group": "ethernet", "signal": "crs_dv", "gpio": 28, "source": "schematic", "used_by_firmware": true, "confirmed_on_board": false},
+    {"group": "ethernet", "signal": "rxd0", "gpio": 29, "source": "schematic", "used_by_firmware": true, "confirmed_on_board": false},
+    {"group": "ethernet", "signal": "rxd1", "gpio": 30, "source": "schematic", "used_by_firmware": true, "confirmed_on_board": false},
+    {"group": "audio", "signal": "i2c_sda", "gpio": 7, "source": "documentation", "used_by_firmware": false, "confirmed_on_board": false},
+    {"group": "audio", "signal": "i2c_scl", "gpio": 8, "source": "documentation", "used_by_firmware": false, "confirmed_on_board": false},
+    {"group": "audio", "signal": "i2s_data_out", "gpio": 9, "source": "documentation", "used_by_firmware": false, "confirmed_on_board": false},
+    {"group": "audio", "signal": "i2s_word_select", "gpio": 10, "source": "documentation", "used_by_firmware": false, "confirmed_on_board": false},
+    {"group": "audio", "signal": "i2s_data_in", "gpio": 11, "source": "documentation", "used_by_firmware": false, "confirmed_on_board": false},
+    {"group": "audio", "signal": "i2s_bit_clock", "gpio": 12, "source": "documentation", "used_by_firmware": false, "confirmed_on_board": false},
+    {"group": "audio", "signal": "i2s_master_clock", "gpio": 13, "source": "documentation", "used_by_firmware": false, "confirmed_on_board": false},
+    {"group": "audio", "signal": "amplifier_enable", "gpio": 53, "source": "documentation", "used_by_firmware": false, "confirmed_on_board": false},
+    {"group": "sd_card", "signal": "d0", "gpio": 39, "source": "documentation", "used_by_firmware": false, "confirmed_on_board": false},
+    {"group": "sd_card", "signal": "d1", "gpio": 40, "source": "documentation", "used_by_firmware": false, "confirmed_on_board": false},
+    {"group": "sd_card", "signal": "d2", "gpio": 41, "source": "documentation", "used_by_firmware": false, "confirmed_on_board": false},
+    {"group": "sd_card", "signal": "d3", "gpio": 42, "source": "documentation", "used_by_firmware": false, "confirmed_on_board": false},
+    {"group": "sd_card", "signal": "clk", "gpio": 43, "source": "documentation", "used_by_firmware": false, "confirmed_on_board": false},
+    {"group": "sd_card", "signal": "cmd", "gpio": 44, "source": "documentation", "used_by_firmware": false, "confirmed_on_board": false}
+  ]
+}

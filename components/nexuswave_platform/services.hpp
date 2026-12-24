@@ -4,12 +4,13 @@
 #pragma once
 
 #include "identity.hpp"
+#include "node_link.hpp"
 #include "node_config.hpp"
 #include "nexuswave_platform.hpp"
 
 namespace nexuswave::esp {
 
 // The console always runs. The HTTP port is opened only with update_direct on, and GitHub is asked only with update_github on.
-void start_services(ConfigStore& config, const Settings& settings, const Identity& identity, const Status& status, OtaSlots& slots);
+void start_services(ConfigStore& config, const Settings& settings, const Identity& identity, const Status& status, OtaSlots& slots, NodeApp& app);
 
 }  // namespace nexuswave::esp
