@@ -10,6 +10,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "identity.hpp"
+#include "link.hpp"
 #include "network.hpp"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -147,7 +148,7 @@ bool GithubFetcher::open(const std::string& url, Reader& out) {
     return true;
 }
 
-const Settings& start_node(const char* component, const Settings& first_settings) {
+const Settings& start_node(const char* component, const Settings& first_settings, NodeApp* app) {
     // NVS is never erased here: the settings must survive a failed start or a roll back.
     const bool storage = nvs_flash_init() == ESP_OK;
     static NvsStore store;
@@ -181,7 +182,9 @@ const Settings& start_node(const char* component, const Settings& first_settings
     status.github_updates = policy.github;
     status.pending_confirmation = slots.pending_confirmation();
     ESP_LOGI(kTag, "status %s", status_json(status).c_str());
+    add_link_commands();  // before the console starts
     start_services(config, settings, identity, status, slots);
+    start_link(settings, status.health, app);
     return settings;
 }
 

@@ -75,6 +75,7 @@ struct Settings {
     std::string ip_gateway;
     std::string ip_dns;      // empty: the gateway
     std::string audio_listen = "0";  // used by a node that receives audio from the network
+    std::string ntp_server;  // empty: the node does not know the time of day
 
     bool direct_updates() const { return update_direct == "1"; }
     bool github_updates() const { return update_github == "1"; }
@@ -91,6 +92,9 @@ struct Settings {
         } else if (key == "update_direct" || key == "update_github" || key == "audio_listen") {
             if (value != "0" && value != "1") return false;
             (key == "update_direct" ? update_direct : key == "update_github" ? update_github : audio_listen) = value;
+        } else if (key == "ntp_server") {
+            if (value.size() > 64 || !only_of(value, ".-")) return false;
+            ntp_server = value;
         } else if (key == "github_owner") {
             if (value.empty() || value.size() > 39 || !only_of(value, "-")) return false;
             github_owner = value;
@@ -109,7 +113,7 @@ struct Settings {
         return {{"node_id", node_id}, {"mqtt_uri", mqtt_uri}, {"update_direct", update_direct},
                 {"update_github", update_github}, {"github_owner", github_owner},
                 {"ip_address", ip_address}, {"ip_netmask", ip_netmask}, {"ip_gateway", ip_gateway}, {"ip_dns", ip_dns},
-                {"audio_listen", audio_listen}};
+                {"audio_listen", audio_listen}, {"ntp_server", ntp_server}};
     }
 };
 
