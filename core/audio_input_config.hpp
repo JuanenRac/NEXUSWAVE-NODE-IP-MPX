@@ -9,6 +9,7 @@
 #include <string>
 
 #include "audio_chain.hpp"
+#include "dsp/processor_profile.hpp"
 #include "udp_input.hpp"
 
 namespace nexuswave {
@@ -56,6 +57,18 @@ inline bool parse_audio_input_config(const std::string& text, UdpInputConfig& ud
                 return false;
             }
             *flag = value == "on";
+            continue;
+        }
+        if (key == "processor") {
+            // off, or a built-in profile of the audio processor (safe, speech, music).
+            dsp::ProcessorProfile profile;
+            result.process = value != "off";
+            if (result.process) {
+                if (!dsp::built_in_profile(value, profile)) {
+                    return false;
+                }
+                result.processor = profile.settings;
+            }
             continue;
         }
         std::string* address = key == "udp_bind"       ? &udp_result.bind_address

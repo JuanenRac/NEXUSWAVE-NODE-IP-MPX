@@ -290,7 +290,26 @@ static void test_two_paths_through_sockets() {
     ::close(sender);
 }
 
+static void test_the_audio_processor_in_the_chain() {
+    UdpInputConfig udp;
+    UdpInputConfig second;
+    AudioChainConfig config;
+    CHECK(!config.process);
+    CHECK(nexuswave::parse_audio_input_config("processor = speech", udp, second, config));
+    CHECK(config.process && config.processor.agc.enabled);
+    CHECK(!nexuswave::parse_audio_input_config("processor = loud", udp, second, config));
+    AudioChain chain;
+    CHECK(chain.configure(config));
+    const std::vector<float> composite = run(chain, [&](const std::vector<std::uint8_t>& packet) {
+        CHECK(chain.on_datagram(packet.data(), packet.size()) == RtpStatus::kOk);
+    });
+    CHECK(amplitude(composite, 19000.0) > 0.08 && amplitude(composite, 1000.0) > 0.05);
+    CHECK(nexuswave::parse_audio_input_config("processor = off", udp, second, config));
+    CHECK(!config.process);
+}
+
 int main() {
+    test_the_audio_processor_in_the_chain();
     test_packets_become_composite();
     test_a_refused_configuration_changes_nothing();
     test_receiving_and_rendering_in_two_threads();
