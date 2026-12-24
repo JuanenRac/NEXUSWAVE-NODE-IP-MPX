@@ -7,9 +7,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
-#include "rds_groups.hpp"
+#include "rds_scheduler.hpp"
 
 namespace nexuswave::dsp {
 
@@ -28,7 +29,7 @@ inline double rds_symbol(double time) {
     return rds_shaping_impulse(time + 0.25) - rds_shaping_impulse(time - 0.25);
 }
 
-// Turns the groups of an encoder into the baseband signal that modulates the 57 kHz subcarrier, scaled so that it never
+// Turns the groups of the engine into the baseband signal that modulates the 57 kHz subcarrier, scaled so that it never
 // goes beyond -1 and 1. The signal is kSpanBits behind the bits that are being taken from the encoder.
 class RdsModulator {
 public:
@@ -53,10 +54,16 @@ public:
         scale_ = 1.0 / peak;
     }
 
-    // Takes the next bit from the encoder; call once at the start of every bit period.
-    void next_bit(RdsEncoder& encoder) {
+    // Takes the next bit of the engine; call once at the start of every bit period. utc_seconds is the time now when it
+    // is known, for the clock time group. An engine without settings gives an empty period.
+    void next_bit(RdsScheduler& engine, std::optional<std::uint64_t> utc_seconds = std::nullopt) {
         if (at_ == kRdsBitsPerGroup) {
-            bits_ = rds_group_bits(encoder.next_group());
+            const std::optional<RdsGroup> group = engine.next(utc_seconds);
+            if (!group.has_value()) {
+                next_idle();
+                return;
+            }
+            bits_ = rds_group_bits(*group);
             at_ = 0;
         }
         differential_ = static_cast<std::uint8_t>(differential_ ^ bits_[at_++]);

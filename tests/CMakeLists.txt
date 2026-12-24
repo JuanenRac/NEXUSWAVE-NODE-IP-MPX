@@ -32,6 +32,12 @@ if(UNIX)
   target_include_directories(test_link_app PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../core")
   target_link_libraries(test_link_app Threads::Threads)
   add_test(NAME link_app COMMAND test_link_app)
+
+  # The order rds.apply through that link into the modulator, and the time the modulator is given.
+  add_executable(test_rds_link test_rds_link.cpp)
+  target_include_directories(test_rds_link PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../core")
+  target_link_libraries(test_rds_link Threads::Threads)
+  add_test(NAME rds_link COMMAND test_rds_link)
 endif()
 
 # The common base (copied from NEXUSWAVE-FIRMWARE, see firmware_base.lock) on a simulated node.

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "audio_source.hpp"
 #include "lowpass.hpp"
@@ -13,8 +14,8 @@
 #include "peak_limiter.hpp"
 #include "pilot_clock.hpp"
 #include "preemphasis.hpp"
-#include "rds_groups.hpp"
 #include "rds_modulator.hpp"
+#include "rds_scheduler.hpp"
 
 namespace nexuswave::dsp {
 
@@ -62,6 +63,10 @@ public:
         if (!mpx_config_is_valid(config)) {
             return false;
         }
+        if (utc_at_.has_value()) {  // the time goes on at the new rate
+            utc_at_ = now_utc();
+            utc_samples_ = 0;
+        }
         config_ = config;
         clock_ = PilotClock(config.sample_rate);
         const double rate = static_cast<double>(config.sample_rate);
@@ -71,7 +76,7 @@ public:
         right_filter_.configure(rate);
         modulator_ = RdsModulator();
         limiter_.configure(config.limiter, audio_gain(), rate);
-        rds_.set_stereo(config.stereo);
+        rds_.set_signal_stereo(config.stereo);
         counters_ = MpxCounters{};
         rds_on_air_ = false;
         return true;
@@ -79,9 +84,19 @@ public:
 
     const MpxConfig& config() const { return config_; }
     const MpxCounters& counters() const { return counters_; }
-    // Programme data of the RDS. Changes take effect from the next group. No RDS is sent until a programme identification is
-    // set; the first group starts at the first sample generated after that.
-    RdsEncoder& rds() { return rds_; }
+    // The RDS engine: give it the settings of the station with set_config(). Changes take effect from the next group. No RDS
+    // is sent until valid settings are accepted; the first group starts at the first sample generated after that.
+    RdsScheduler& rds() { return rds_; }
+
+    // The time of the next sample, in seconds since 1970-01-01 UTC. The samples generated after it move it on. Without it
+    // no clock time group is sent. Give it again now and then: the sample clock drifts.
+    void set_utc_time(std::uint64_t utc_seconds) {
+        utc_at_ = utc_seconds;
+        utc_samples_ = 0;
+    }
+
+    // Takes the time away, for a clock that can no longer be trusted: no more groups 4A until it is given again.
+    void clear_utc_time() { utc_at_.reset(); }
 
     // Share of the full deviation left to the audio after the pilot and the RDS. The share of the RDS stays reserved while it
     // waits for a programme identification, so that the audio level does not jump when it starts.
@@ -106,8 +121,8 @@ public:
         } else {
             audio = gain * 0.5F * (filtered_left + filtered_right);
         }
-        if (config_.rds && !rds_on_air_ && rds_.has_identity()) {
-            modulator_.next_bit(rds_);
+        if (config_.rds && !rds_on_air_ && rds_.configured()) {
+            modulator_.next_bit(rds_, now_utc());
             rds_on_air_ = true;
         }
         if (config_.rds) {
@@ -115,15 +130,16 @@ public:
             added += config_.rds_level * static_cast<float>(modulator_.value(clock_.bit_position()) * carrier);
         }
         if (clock_.advance() && config_.rds) {
-            // A programme identification taken away stops the RDS at the next bit period.
-            rds_on_air_ = rds_on_air_ && rds_.has_identity();
+            // Settings taken away (clear) stops the RDS at the next bit period.
+            rds_on_air_ = rds_on_air_ && rds_.configured();
             if (rds_on_air_) {
-                modulator_.next_bit(rds_);
+                modulator_.next_bit(rds_, now_utc());
             } else {
                 modulator_.next_idle();
             }
         }
         ++counters_.samples;
+        ++utc_samples_;
         if (std::fabs(audio + added) > counters_.peak) {
             counters_.peak = std::fabs(audio + added);
         }
@@ -169,6 +185,11 @@ public:
     }
 
 private:
+    std::optional<std::uint64_t> now_utc() const {
+        if (!utc_at_.has_value()) return std::nullopt;
+        return *utc_at_ + utc_samples_ / config_.sample_rate;
+    }
+
     float finite(float value) {
         if (std::isfinite(value)) {
             return value;
@@ -191,7 +212,9 @@ private:
     PreEmphasis right_emphasis_;
     AudioLowPass left_filter_;
     AudioLowPass right_filter_;
-    RdsEncoder rds_;
+    RdsScheduler rds_{RdsProfile::kFull};
+    std::optional<std::uint64_t> utc_at_;
+    std::uint64_t utc_samples_ = 0;
     RdsModulator modulator_;
     PeakLimiter limiter_;
     MpxCounters counters_{};

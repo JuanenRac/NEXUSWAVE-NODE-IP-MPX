@@ -1,4 +1,5 @@
-// NEXUSWAVE-NODE-IP-MPX - what this node adds to the common MQTT link: the readings of its audio chain.
+// NEXUSWAVE-NODE-IP-MPX - what this node adds to the common MQTT link: the order "rds.apply" and the readings of its audio
+// chain.
 // Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>. GPL-3.0-or-later.
 //
 // observe() and report() are for the thread that runs the chain; readings() and chain_status() for the one of the link.
@@ -12,25 +13,62 @@
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "audio_chain.hpp"
 #include "base/node_link.hpp"
 #include "chain_status.hpp"
+#include "rds_inbox.hpp"
 
 namespace nexuswave {
 
 class IpMpxLinkApp : public NodeWithout {
 public:
-    IpMpxLinkApp() : NodeWithout("audio_output_not_there") {}
+    // keeper keeps the RDS settings of the last order. missing is what the health report says is not there. A program
+    // that must not be restarted by an order gives may_restart = false.
+    explicit IpMpxLinkApp(dsp::RdsStore* keeper = nullptr, const char* missing = "audio_output_not_there",
+                          bool may_restart = true)
+        : NodeWithout(missing), rds_(keeper), may_restart_(may_restart) {}
+
+    std::vector<std::string> capabilities() override { return {"rds.apply"}; }
+
+    bool may_restart() override { return may_restart_; }
+
+    bool handle(const NodeOrder& order, std::vector<NodeAnswer>& answers) override {
+        if (order.name != "rds.apply") return false;
+        const std::string* settings = order.arguments != nullptr ? order.arguments->string_of("settings") : nullptr;
+        // The link has already judged the time limit.
+        for (const dsp::RdsAnswer& answer : rds_.handle(settings != nullptr ? *settings : "", order.expires_ms)) {
+            answers.push_back({answer.result, answer.reason});
+        }
+        return true;
+    }
+
+    // At start: the settings kept by the last order are used again.
+    bool restore_rds() { return rds_.restore(); }
+
+    // For the thread of the chain: true once for each new set of RDS settings.
+    bool take_rds(dsp::RdsConfig& out) { return rds_.take(out); }
 
     void observe(const float* composite, std::size_t count) { meter_.observe(composite, count); }
 
-    // The state of the chain at this moment, about once a second. No RDS identification is set on the chip yet: the
-    // status says 0000 and an empty name.
+    // The state of the chain at this moment, about once a second. Without RDS settings the status says 0000 and an empty
+    // name.
     void report(AudioChain& chain, const AudioChainConfig& config) {
         const RtpCounters rtp = chain.stream_counters();
+        std::uint16_t programme_id = 0;
+        std::string programme_name;
+        if (chain.generator().rds().configured()) {
+            programme_id = chain.generator().rds().config().pi;
+            // The contract takes up to eight printable ASCII characters: any other one is shown as '?'.
+            for (const char c : chain.generator().rds().config().ps) {
+                const auto code = static_cast<unsigned char>(c);
+                if ((code & 0xC0) == 0x80 || programme_name.size() == 8) continue;
+                programme_name += code >= 0x20 && code <= 0x7E ? c : '?';
+            }
+        }
         ChainStatus status = meter_.snapshot("", chain.generator().counters(), chain.generator().config().limiter, rtp,
-                                             chain.buffer().correction_ppm(), 0, "", 0);
+                                             chain.buffer().correction_ppm(), programme_id, programme_name, 0);
         const double capacity = static_cast<double>(config.buffer.capacity_ms) * config.buffer.sample_rate / 1000.0;
         const bool playing = chain.buffer().playing() && capacity > 0.0;
         const double fill = playing ? chain.buffer().fill() / capacity : 0.0;
@@ -78,6 +116,8 @@ private:
         return grown;
     }
 
+    RdsInbox rds_;
+    bool may_restart_;
     ChainMeter meter_;
     std::mutex mutex_;
     ChainStatus status_{};
