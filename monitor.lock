@@ -1,0 +1,8 @@
+{
+  "source": "NEXUSWAVE-NODE-MONITOR",
+  "version": "0.0.4",
+  "files": {
+    "mpx_analyzer.hpp": "2039e9982530a3e6f0da58b4b15f353cc919d360ec53506c66b91321bc34b78f",
+    "rds_decoder.hpp": "11ac8b3e1fb969019b1203c978d5e6a8efaf9f9a25cb4d3eae2f92e6afdac77f"
+  }
+}
