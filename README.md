@@ -35,13 +35,13 @@ GPL-3.0-or-later - see LICENSE
 
 | | |
 |---|---|
-| Tests | 22 (`ctest`, `unittest`) |
+| Tests | 34 (`ctest`, `unittest`) |
 
 ## Overview
 
 NEXUSWAVE is a modular platform of nodes, subsystems and tools to generate, process, distribute, monitor and control analog FM broadcast. It works with MPX baseband; it does not generate or amplify RF.
 
-The first node of the ecosystem: it receives audio over IP, processes it and delivers stereo MPX with RDS on an analog output. It does not generate or amplify RF. The hardware is not decided and the firmware has never run on a board. Today it has, tried only in simulation on a PC: the decoder of RTP audio packets (L16 and L24), the audio input from the network with a buffer that follows the clock drift, a locked copy of the AUDIO-DSP library, and the publisher of the audio chain status over MQTT, with the real state of the peak limiter and the measured level. It can merge two network paths that carry the same stream, put late packets back in order and rebuild lost ones from parity (off by default), and it refuses unsafe network settings; tried only in a seeded simulation. For the Waveshare ESP32-P4-ETH board its firmware also has the network, the settings on the serial port and signed updates (from a package or from GitHub, both off by default); it has not run on the board.
+The first node of the ecosystem: it receives audio over IP, processes it and delivers stereo MPX with RDS on an analog output. It does not generate or amplify RF. The hardware is not decided and the firmware has never run on a board. Today it has, tried only in simulation on a PC: the decoder of RTP audio packets (L16 and L24), the audio input from the network with a buffer that follows the clock drift, a locked copy of the AUDIO-DSP library, and the publisher of the audio chain status over MQTT, with the real state of the peak limiter and the measured level. The node and the chain on a computer take the RDS settings sent from NEXUSWAVE-STUDIO (the order rds.apply) and put them in use in the modulator; tried with host tests and doubles, not on a board. The whole chain can also run on a computer, simulated by default, with no transmitter. It can merge two network paths that carry the same stream, put late packets back in order and rebuild lost ones from parity (off by default), and it refuses unsafe network settings; tried only in a seeded simulation. For the Waveshare ESP32-P4-ETH board its firmware also has the network, the settings on the serial port and signed updates (from a package or from GitHub, both off by default); it has not run on the board.
 
 ## Screenshots
 
