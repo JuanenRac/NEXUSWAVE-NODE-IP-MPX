@@ -10,6 +10,7 @@
 
 #include "audio_chain.hpp"
 #include "dsp/processor_profile.hpp"
+#include "sdp.hpp"
 #include "udp_input.hpp"
 
 namespace nexuswave {
@@ -51,6 +52,8 @@ inline bool parse_audio_input_config(const std::string& text, UdpInputConfig& ud
                      : key == "path_b"            ? &second_result.listen
                      : key == "udp_any_interface" ? &udp_result.any_interface
                      : key == "fec"               ? &result.protection.fec
+                     : key == "multicast"         ? &udp_result.multicast
+                     : key == "jitter_stats"      ? &result.measure_jitter
                                                   : nullptr;
         if (flag != nullptr) {
             if (value != "on" && value != "off") {
@@ -75,11 +78,13 @@ inline bool parse_audio_input_config(const std::string& text, UdpInputConfig& ud
                                : key == "udp_bind_b"   ? &second_result.bind_address
                                : key == "udp_source"   ? &udp_result.source
                                : key == "udp_source_b" ? &second_result.source
+                               : key == "udp_group"    ? &udp_result.group
+                               : key == "udp_group_b"  ? &second_result.group
                                                        : nullptr;
         if (address != nullptr) {
-            // Only a sender may be left empty, which means any local one.
+            // A sender may be left empty, which means any local one, and a group, which means unicast.
             std::uint32_t ignored = 0;
-            const bool is_source = key == "udp_source" || key == "udp_source_b";
+            const bool is_source = key == "udp_source" || key == "udp_source_b" || key == "udp_group" || key == "udp_group_b";
             if (!(is_source && value.empty()) && !ipv4_number(value, ignored)) {
                 return false;
             }
@@ -112,13 +117,14 @@ inline bool parse_audio_input_config(const std::string& text, UdpInputConfig& ud
             result.rtp.payload_type = static_cast<std::uint8_t>(number);
         } else if (key == "rtp_bits" && (number == 16 || number == 24)) {
             result.rtp.bits = static_cast<std::uint8_t>(number);
-        } else if (key == "rtp_channels" && (number == 1 || number == 2)) {
+        } else if (key == "rtp_channels" && number >= 1 && number <= 8) {
             result.rtp.channels = static_cast<std::uint8_t>(number);
         } else {
             return false;
         }
     }
     second_result.any_interface = udp_result.any_interface;
+    second_result.multicast = udp_result.multicast;
     if (!udp_addresses_are_safe(udp_result) || !udp_addresses_are_safe(second_result)) {
         return false;
     }
@@ -132,6 +138,32 @@ inline bool parse_audio_input_config(const std::string& text, UdpInputConfig& ud
     }
     udp = udp_result;
     second = second_result;
+    chain = result;
+    return true;
+}
+
+// Takes the stream of an SDP description into settings already read: port, multicast group, payload type, format and rate.
+// A unicast connection address is the one of the receiver, and the interface of the settings is kept. False, leaving them
+// untouched, when the description names an address, a port or a rate that the node does not accept, or a multicast group
+// while `multicast` is off.
+inline bool apply_sdp(const SdpStream& stream, UdpInputConfig& udp, AudioChainConfig& chain) {
+    UdpInputConfig udp_result = udp;
+    AudioChainConfig result = chain;
+    std::uint32_t address = 0;
+    if (!ipv4_number(stream.connection, address) || stream.port < 1024 ||
+        !((udp.multicast && ipv4_is_scoped_group(address)) || ipv4_is_local_host(address))) {
+        return false;
+    }
+    udp_result.group = ipv4_is_scoped_group(address) ? stream.connection : std::string();
+    udp_result.port = stream.port;
+    result.rtp.payload_type = stream.payload_type;
+    result.rtp.bits = stream.bits;
+    result.rtp.channels = stream.channels;
+    result.buffer.sample_rate = stream.sample_rate;
+    if (!udp_addresses_are_safe(udp_result) || !StreamBuffer::config_is_valid(result.buffer)) {
+        return false;
+    }
+    udp = udp_result;
     chain = result;
     return true;
 }

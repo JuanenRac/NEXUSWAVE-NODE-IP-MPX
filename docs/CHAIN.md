@@ -70,6 +70,7 @@ leaves the whole message out. The journal line shows the input levels too (`inpu
   the service; put the file in `/opt/nexuswave-chain`.
 * `input = rtp`: the settings of `audio_input.conf` in the same folder. It listens on the loopback only, unless `udp_bind`
   says otherwise. To try it: `python3 /opt/nexuswave-chain/tools/send_rtp.py`.
+  `--sdp FILE` takes the format, the port and the multicast group from the description of the sender. See [AES67.md](AES67.md).
 * `processor`: `off`, `safe`, `speech` or `music`.
 * `device`: an ALSA device that really runs at 192 kHz (`hw:1,0`), played with `aplay`. **Off as delivered.** Whatever is
   wired to it receives the composite: set it only with nothing on air behind it. Levels on a real converter have not been

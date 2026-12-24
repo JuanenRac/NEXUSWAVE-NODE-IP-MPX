@@ -15,7 +15,7 @@ namespace nexuswave {
 struct RtpConfig {
     std::uint8_t payload_type = 96;       // the one payload type accepted (L24 and most L16 streams use a dynamic one, 96 to 127)
     std::uint8_t bits = 24;               // 16 (L16) or 24 (L24); samples are two's complement and big-endian
-    std::uint8_t channels = 2;            // 1 (played on both sides) or 2 (left, right)
+    std::uint8_t channels = 2;            // 1 to 8: one is played on both sides, else the first two are left and right
     bool follow_ssrc_change = false;      // false: the first source is kept and the packets of another one are dropped
     std::uint32_t max_dropout = 3000;     // a sequence number this far ahead is taken as a restart of the numbering
     std::uint32_t max_misorder = 100;     // a sequence number this far behind is taken as a restart of the numbering
@@ -111,7 +111,7 @@ public:
 
     // An invalid configuration is refused and nothing changes. It allocates memory; on_datagram() does not.
     bool configure(const RtpConfig& config) {
-        const bool valid = (config.bits == 16 || config.bits == 24) && (config.channels == 1 || config.channels == 2) &&
+        const bool valid = (config.bits == 16 || config.bits == 24) && config.channels >= 1 && config.channels <= 8 &&
                            config.payload_type <= 127 && config.max_dropout >= 1 && config.max_dropout < 0x8000 &&
                            config.max_misorder >= 1 && config.max_misorder < 0x8000 && config.max_payload_bytes >= 1 &&
                            config.max_payload_bytes <= 65000;
@@ -254,7 +254,7 @@ private:
         for (std::size_t i = 0; i < count; ++i) {
             const std::uint8_t* at = payload + i * frame_bytes_;
             const float left = sample(at, sample_bytes) * scale;
-            const float right = config_.channels == 2 ? sample(at + sample_bytes, sample_bytes) * scale : left;
+            const float right = config_.channels >= 2 ? sample(at + sample_bytes, sample_bytes) * scale : left;
             scratch_[i].left = left;
             scratch_[i].right = right;
         }

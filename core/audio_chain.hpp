@@ -12,6 +12,7 @@
 #include "dsp/rate_converter.hpp"
 #include "chain_meters.hpp"
 #include "processed_source.hpp"
+#include "rtp_jitter.hpp"
 #include "rtp_receiver.hpp"
 #include "stream_protection.hpp"
 
@@ -23,6 +24,7 @@ struct AudioChainConfig {
     RtpConfig rtp{};
     dsp::MpxConfig mpx{};
     ProtectionConfig protection{};  // off unless wait_ms is set
+    bool measure_jitter = true;      // count the jitter of the arrivals; it changes nothing of the audio
     bool process = false;            // the audio processor before the pre-emphasis; off by default
     dsp::ProcessorSettings processor{};
 };
@@ -45,6 +47,10 @@ public:
             return false;
         }
         protector_.configure(config.protection, config.rtp);
+        jitter_.reset();
+        payload_type_ = config.rtp.payload_type;
+        measure_jitter_ = config.measure_jitter;
+        sample_rate_ = config.buffer.sample_rate;
         converted_.reset();
         processed_.reset();
         source_.reset();
@@ -61,11 +67,17 @@ public:
         return true;
     }
 
-    // path is 0 or 1 and now_us the time of arrival; both matter only when the protection is on.
+    // path is 0 or 1 and matters only when the protection is on. now_us is the time of arrival, used by the protection and,
+    // when it is not 0, to measure the jitter of the first path.
     RtpStatus on_datagram(const std::uint8_t* data, std::size_t size, std::size_t path = 0, std::uint64_t now_us = 0) {
         const std::lock_guard<std::mutex> lock(mutex_);
         if (!converted_) {
             return RtpStatus::kNotConfigured;
+        }
+        RtpPacket arrived;
+        if (measure_jitter_ && now_us != 0 && path == 0 && RtpReceiver::parse(data, size, arrived) == RtpStatus::kOk &&
+            arrived.payload_type == payload_type_) {
+            jitter_.on_packet(arrived.timestamp, arrived.ssrc, now_us, sample_rate_);
         }
         if (!protector_.enabled()) {
             return receiver_.on_datagram(data, size);
@@ -98,6 +110,7 @@ public:
     void set_input_meter(StereoMeter* meter) { meter_ = meter; }
 
     dsp::MpxGenerator& generator() { return generator_; }
+    double jitter_us() const { return jitter_.microseconds(); }
     const RtpCounters& rtp_counters() const { return receiver_.counters(); }
     const StreamProtector& protector() const { return protector_; }
 
@@ -143,6 +156,10 @@ private:
     NetworkInput input_{buffer_};
     RtpReceiver receiver_{input_};
     StreamProtector protector_;
+    RtpJitter jitter_;
+    std::uint8_t payload_type_ = 96;
+    bool measure_jitter_ = true;
+    std::uint32_t sample_rate_ = 48000;
     dsp::MpxGenerator generator_;
     std::unique_ptr<Locked> source_;
     std::unique_ptr<ProcessedSource> processed_;

@@ -43,15 +43,18 @@ void run(void* argument) {
         ESP_LOGE(kTag, "the settings of the audio chain are not valid: it is not started");
         vTaskDelete(nullptr);
     }
-    if (chain.udp_config.listen && !chain.udp.open(chain.udp_config)) ESP_LOGE(kTag, "the audio port could not be opened");
-    if (chain.udp_config.listen && chain.second_config.listen && !chain.second.open(chain.second_config))
-        ESP_LOGE(kTag, "the audio port of the second path could not be opened");
+    // A multicast group cannot be joined before the network is up: the ports are tried again every second.
+    const bool two = chain.udp_config.listen && chain.second_config.listen;
+    if (chain.udp_config.listen && !chain.udp.open(chain.udp_config))
+        ESP_LOGW(kTag, "the audio port could not be opened yet");
+    if (two && !chain.second.open(chain.second_config)) ESP_LOGW(kTag, "the second audio port could not be opened yet");
     ESP_LOGI(kTag, "chain started, output off; audio port %s, second path %s", chain.udp.is_open() ? "open" : "closed",
              chain.second.is_open() ? "open" : "closed");
     std::vector<float> composite(chain.config.mpx.sample_rate / (1000000 / kBlockUs));
     std::int64_t next = esp_timer_get_time();
     std::int64_t report = next;
     std::int64_t state = next;
+    std::int64_t retried = next;
     std::int64_t busy = 0;
     std::uint32_t blocks = 0;
     std::uint32_t late = 0;
@@ -66,8 +69,15 @@ void run(void* argument) {
         const bool synchronised = gettimeofday(&wall, nullptr) == 0 && wall.tv_sec >= kClockIsSet;
         time_feed.update(chain.audio.generator(), synchronised, static_cast<std::uint64_t>(wall.tv_sec));
         const auto arrived = static_cast<std::uint64_t>(esp_timer_get_time());
-        if (chain.udp.is_open()) chain.udp.poll(chain.audio, 32, 0, arrived);
-        if (chain.second.is_open()) chain.second.poll(chain.audio, 32, 1, arrived);
+        if (chain.udp_config.listen && (!chain.udp.is_open() || (two && !chain.second.is_open())) &&
+            esp_timer_get_time() - retried >= kStateUs) {
+            retried = esp_timer_get_time();
+            if (!chain.udp.is_open() && chain.udp.open(chain.udp_config)) ESP_LOGI(kTag, "audio port open");
+            if (two && !chain.second.is_open()) chain.second.open(chain.second_config);
+        }
+        // Room for packets of 125 us, 80 in a block of 10 ms.
+        if (chain.udp.is_open()) chain.udp.poll(chain.audio, 128, 0, arrived);
+        if (chain.second.is_open()) chain.second.poll(chain.audio, 128, 1, arrived);
         chain.audio.poll(arrived);
         const std::int64_t before = esp_timer_get_time();
         chain.audio.render(composite.data(), composite.size());  // no output driver: the samples are dropped here
@@ -90,9 +100,11 @@ void run(void* argument) {
             next = now;
         }
         if (now - report >= kReportUs) {
-            ESP_LOGI(kTag, "load %d%% of real time, %u of %u blocks late, %llu packets",
+            ESP_LOGI(kTag, "load %d%% of real time, %u of %u blocks late, %llu packets, %llu lost, jitter %.0f us, %.1f ppm",
                      static_cast<int>(busy * 100 / (static_cast<std::int64_t>(blocks) * kBlockUs)), static_cast<unsigned>(late),
-                     static_cast<unsigned>(blocks), static_cast<unsigned long long>(chain.audio.network_counters().packets));
+                     static_cast<unsigned>(blocks), static_cast<unsigned long long>(chain.audio.network_counters().packets),
+                     static_cast<unsigned long long>(chain.audio.stream_counters().lost), chain.audio.jitter_us(),
+                     chain.audio.buffer().correction_ppm());
             report = now;
             busy = 0;
             blocks = 0;

@@ -245,7 +245,7 @@ static void test_configuration() {
     bad.bits = 20;
     CHECK(!rtp.configure(bad));
     bad = RtpConfig{};
-    bad.channels = 6;
+    bad.channels = 9;
     CHECK(!rtp.configure(bad));
     bad = RtpConfig{};
     bad.payload_type = 200;
