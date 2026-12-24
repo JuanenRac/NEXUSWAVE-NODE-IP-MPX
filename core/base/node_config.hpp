@@ -76,9 +76,11 @@ struct Settings {
     std::string ip_dns;      // empty: the gateway
     std::string audio_listen = "0";  // used by a node that receives audio from the network
     std::string ntp_server;  // empty: the node does not know the time of day
+    std::string web_panel = "0";  // "1" serves the web panel over HTTPS; it also needs a panel password
 
     bool direct_updates() const { return update_direct == "1"; }
     bool github_updates() const { return update_github == "1"; }
+    bool panel_enabled() const { return web_panel == "1"; }
 
     // false for an unknown key or a value that is not allowed; nothing changes then.
     bool set(const std::string& key, const std::string& value) {
@@ -89,9 +91,10 @@ struct Settings {
             const bool scheme = value.rfind("mqtt://", 0) == 0 || value.rfind("mqtts://", 0) == 0;
             if (!value.empty() && (value.size() > 128 || !scheme || !only_of(value, ":/.-_[]"))) return false;
             mqtt_uri = value;
-        } else if (key == "update_direct" || key == "update_github" || key == "audio_listen") {
+        } else if (key == "update_direct" || key == "update_github" || key == "audio_listen" || key == "web_panel") {
             if (value != "0" && value != "1") return false;
-            (key == "update_direct" ? update_direct : key == "update_github" ? update_github : audio_listen) = value;
+            (key == "update_direct" ? update_direct : key == "update_github" ? update_github : key == "audio_listen" ? audio_listen
+                                                                                                                  : web_panel) = value;
         } else if (key == "ntp_server") {
             if (value.size() > 64 || !only_of(value, ".-")) return false;
             ntp_server = value;
@@ -113,7 +116,7 @@ struct Settings {
         return {{"node_id", node_id}, {"mqtt_uri", mqtt_uri}, {"update_direct", update_direct},
                 {"update_github", update_github}, {"github_owner", github_owner},
                 {"ip_address", ip_address}, {"ip_netmask", ip_netmask}, {"ip_gateway", ip_gateway}, {"ip_dns", ip_dns},
-                {"audio_listen", audio_listen}, {"ntp_server", ntp_server}};
+                {"audio_listen", audio_listen}, {"ntp_server", ntp_server}, {"web_panel", web_panel}};
     }
 };
 

@@ -34,7 +34,7 @@ inline NodeCommands& node_commands() {
 }
 
 inline const char* console_help() {
-    return "show | status | set <key> [value] | mqtt ... | update github | revert | reboot | help";
+    return "show | status | set <key> [value] | mqtt ... | panel ... | update github | revert | reboot | help";
 }
 
 inline std::string run_command(const std::string& line, ConfigStore& config, ConsoleActions& actions) {

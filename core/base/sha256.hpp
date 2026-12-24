@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -22,6 +23,15 @@ public:
         total_ += length;
     }
     void update(const std::string& text) { update(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()); }
+
+    // The digest as 32 bytes. The object cannot be used again.
+    std::array<std::uint8_t, 32> digest() {
+        const std::string text = hex();
+        std::array<std::uint8_t, 32> out{};
+        const auto value = [](char c) { return c <= '9' ? c - '0' : c - 'a' + 10; };
+        for (std::size_t i = 0; i < out.size(); ++i) out[i] = static_cast<std::uint8_t>(value(text[2 * i]) * 16 + value(text[2 * i + 1]));
+        return out;
+    }
 
     // The digest as 64 lower case hexadecimal digits. The object cannot be used again.
     std::string hex() {

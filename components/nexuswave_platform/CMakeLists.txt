@@ -9,7 +9,9 @@ foreach(candidate "../../core" "../../core/base" "../../../core/base")
   endif()
 endforeach()
 
-idf_component_register(SRCS "nexuswave_platform.cpp" "network.cpp" "services.cpp" "link.cpp"
+idf_component_register(SRCS "nexuswave_platform.cpp" "network.cpp" "services.cpp" "link.cpp" "panel.cpp"
+                       EMBED_TXTFILES "panel.html" "panel.js" "panel.css" "pins_p4_eth.json"
                        INCLUDE_DIRS "." "${NEXUSWAVE_CORE}"
                        REQUIRES nvs_flash app_update esp_http_client
-                       PRIV_REQUIRES esp_app_format esp_timer json mbedtls esp_eth esp_netif esp_event esp_http_server esp_driver_uart mqtt)
+                       PRIV_REQUIRES esp_app_format esp_timer json mbedtls esp_eth esp_netif esp_event esp_http_server esp_driver_uart mqtt
+                                     esp_https_server bootloader_support esp_hw_support)
