@@ -10,6 +10,7 @@
 
 #include "dsp/mpx_generator.hpp"
 #include "dsp/rate_converter.hpp"
+#include "processed_source.hpp"
 #include "rtp_receiver.hpp"
 #include "stream_protection.hpp"
 
@@ -21,9 +22,12 @@ struct AudioChainConfig {
     RtpConfig rtp{};
     dsp::MpxConfig mpx{};
     ProtectionConfig protection{};  // off unless wait_ms is set
+    bool process = false;            // the audio processor before the pre-emphasis; off by default
+    dsp::ProcessorSettings processor{};
 };
 
-// StreamProtector (when on) -> RtpReceiver -> NetworkInput -> StreamBuffer -> RateConvertingSource -> MpxGenerator.
+// StreamProtector (when on) -> RtpReceiver -> NetworkInput -> StreamBuffer -> AudioProcessor (when on) ->
+// RateConvertingSource -> MpxGenerator.
 // One thread may call on_datagram() while another calls render(): the buffer is locked only while it is written or read, never
 // while the composite is computed. configure(), generator() and the counters are for when neither of the two is running.
 class AudioChain {
@@ -35,17 +39,24 @@ public:
             !StreamProtector::config_is_valid(config.protection, config.rtp) ||
             // A packet given up later than the audio held would always run the buffer dry.
             (config.protection.wait_ms > 0 && config.protection.wait_ms >= config.buffer.target_ms) ||
+            (config.process && !dsp::processor_settings_are_valid(config.processor)) ||
             !receiver_.configure(config.rtp)) {
             return false;
         }
         protector_.configure(config.protection, config.rtp);
         converted_.reset();
+        processed_.reset();
         source_.reset();
         buffer_.configure(config.buffer);
         input_.configure(config.network, config.buffer.sample_rate);
         generator_.configure(config.mpx);
         source_ = std::make_unique<Locked>(mutex_, buffer_, config.buffer.sample_rate);
-        converted_ = std::make_unique<dsp::RateConvertingSource>(*source_, config.mpx.sample_rate);
+        dsp::AudioSource* audio = source_.get();
+        if (config.process) {
+            processed_ = std::make_unique<ProcessedSource>(*source_, config.processor);
+            audio = processed_.get();
+        }
+        converted_ = std::make_unique<dsp::RateConvertingSource>(*audio, config.mpx.sample_rate);
         return true;
     }
 
@@ -122,6 +133,7 @@ private:
     StreamProtector protector_;
     dsp::MpxGenerator generator_;
     std::unique_ptr<Locked> source_;
+    std::unique_ptr<ProcessedSource> processed_;
     std::unique_ptr<dsp::RateConvertingSource> converted_;
 };
 

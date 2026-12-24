@@ -1,0 +1,518 @@
+// NEXUSWAVE-NODE-IP-MPX - the whole chain on a computer: audio from a tone, a file or RTP, the audio processor, stereo and
+// RDS, the MPX composite, and from there the standard output, a file or a sound device.
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>. GPL-3.0-or-later.
+//
+//   mpx_chain [--config FILE] [--rtp-config FILE] [--set key=value ...]
+//
+// The keys are those of config/chain_run.conf. It works on samples in memory: nothing is transmitted and no output is
+// used unless it is asked for. NEXUSWAVE-NODE-MONITOR measures the composite:
+//
+//   mpx_chain --set output=- | mpx_monitor --file - --rate 192000 --simulated
+
+#include <chrono>
+#include <cmath>
+#include <csignal>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#else
+#include "../core/audio_chain.hpp"
+#include "../core/audio_input_config.hpp"
+#include "../core/udp_input.hpp"
+#endif
+#include "../core/dsp/mpx_generator.hpp"
+#include "../core/dsp/processor_profile.hpp"
+#include "../core/dsp/rate_converter.hpp"
+#include "../core/processed_source.hpp"
+
+namespace {
+
+using nexuswave::dsp::StereoFrame;
+
+constexpr std::uint32_t kRate = 192000;
+constexpr std::size_t kBlock = kRate / 100;  // 10 ms
+
+int fail(const std::string& why) {
+    std::fprintf(stderr, "mpx_chain: %s\n", why.c_str());
+    return 2;
+}
+
+// 1 kHz on the left and 440 Hz on the right: a made-up programme.
+class ToneSource final : public nexuswave::dsp::AudioSource {
+public:
+    std::uint32_t sample_rate() const override { return 48000; }
+    std::size_t read(StereoFrame* frames, std::size_t count) override {
+        constexpr double two_pi = 6.28318530717958647692;
+        for (std::size_t i = 0; i < count; ++i, ++index_) {
+            const double time = static_cast<double>(index_) / 48000.0;
+            frames[i].left = static_cast<float>(0.5 * std::sin(two_pi * 1000.0 * time));
+            frames[i].right = static_cast<float>(0.3 * std::sin(two_pi * 440.0 * time));
+        }
+        return count;
+    }
+
+private:
+    unsigned long long index_ = 0;
+};
+
+// A WAV file (PCM 16 or 24 bits, or 32-bit float; mono or stereo) or raw s16le stereo at 48 kHz.
+class FileSource final : public nexuswave::dsp::AudioSource {
+public:
+    bool open(const std::string& path, bool wav, bool loop, std::string& error) {
+        loop_ = loop;
+        if (path == "-") {
+            if (wav) {
+                error = "a WAV file cannot be read from the standard input: use input = pcm";
+                return false;
+            }
+#ifdef _WIN32
+            _setmode(_fileno(stdin), _O_BINARY);
+#endif
+            stream_ = &std::cin;
+            loop_ = false;
+            return true;
+        }
+        file_.open(path, std::ios::binary);
+        if (!file_) {
+            error = "cannot read " + path;
+            return false;
+        }
+        stream_ = &file_;
+        if (!wav) {
+            return true;
+        }
+        unsigned char head[12] = {};
+        if (!take(head, 12) || std::memcmp(head, "RIFF", 4) != 0 || std::memcmp(head + 8, "WAVE", 4) != 0) {
+            error = path + " is not a WAV file";
+            return false;
+        }
+        bool format = false;
+        for (;;) {
+            unsigned char chunk[8] = {};
+            if (!take(chunk, 8)) {
+                error = path + " has no audio";
+                return false;
+            }
+            const std::uint32_t size = number(chunk + 4, 4);
+            if (std::memcmp(chunk, "data", 4) == 0) {
+                if (!format) {
+                    error = path + " has no format before its audio";
+                    return false;
+                }
+                start_ = file_.tellg();
+                length_ = size;
+                left_ = size;
+                return true;
+            }
+            std::uint32_t skip = size + (size & 1U);
+            if (std::memcmp(chunk, "fmt ", 4) == 0 && size >= 16 && size <= 64) {
+                unsigned char body[65] = {};
+                if (!take(body, skip)) {
+                    error = path + " is cut short";
+                    return false;
+                }
+                std::uint32_t kind = number(body, 2);
+                if (kind == 0xFFFE && size >= 40) {
+                    kind = number(body + 24, 2);
+                }
+                channels_ = number(body + 2, 2);
+                rate_ = number(body + 4, 4);
+                bits_ = number(body + 14, 2);
+                floating_ = kind == 3;
+                format = (channels_ == 1 || channels_ == 2) &&
+                         ((kind == 1 && (bits_ == 16 || bits_ == 24)) || (kind == 3 && bits_ == 32)) &&
+                         nexuswave::dsp::RateConverter::rates_are_supported(rate_, kRate);
+                if (!format) {
+                    error = path + ": only 16 or 24 bit PCM or 32 bit float, mono or stereo, 44100, 48000, 88200 or 96000 Hz";
+                    return false;
+                }
+                skip = 0;
+            }
+            file_.seekg(skip, std::ios::cur);
+        }
+    }
+
+    bool finished() const { return finished_; }
+    std::uint32_t sample_rate() const override { return rate_; }
+
+    std::size_t read(StereoFrame* frames, std::size_t count) override {
+        const std::size_t width = bits_ / 8;
+        std::size_t done = 0;
+        bool rewound = false;
+        while (done < count && !finished_) {
+            unsigned char raw[8] = {};
+            const std::size_t bytes = width * channels_;
+            if ((length_ > 0 && left_ < bytes) || !take(raw, bytes)) {
+                if (!loop_ || rewound) {
+                    finished_ = true;
+                    break;
+                }
+                rewound = true;
+                stream_->clear();
+                stream_->seekg(start_);
+                left_ = length_;
+                continue;
+            }
+            rewound = false;
+            if (length_ > 0) {
+                left_ -= static_cast<std::uint32_t>(bytes);
+            }
+            frames[done].left = value(raw);
+            frames[done].right = channels_ == 2 ? value(raw + width) : frames[done].left;
+            ++done;
+        }
+        return done;
+    }
+
+private:
+    bool take(unsigned char* to, std::size_t bytes) {
+        stream_->read(reinterpret_cast<char*>(to), static_cast<std::streamsize>(bytes));
+        return static_cast<std::size_t>(stream_->gcount()) == bytes;
+    }
+
+    static std::uint32_t number(const unsigned char* at, int bytes) {
+        std::uint32_t result = 0;
+        for (int i = bytes - 1; i >= 0; --i) {
+            result = (result << 8) | at[i];
+        }
+        return result;
+    }
+
+    float value(const unsigned char* at) const {
+        if (floating_) {
+            const std::uint32_t bits = number(at, 4);
+            float result = 0.0F;
+            std::memcpy(&result, &bits, sizeof(result));
+            return result;
+        }
+        const std::uint32_t raw = number(at, static_cast<int>(bits_ / 8)) << (32 - bits_);
+        return static_cast<float>(static_cast<std::int32_t>(raw) / 2147483648.0);
+    }
+
+    std::ifstream file_;
+    std::istream* stream_ = nullptr;
+    std::streampos start_ = 0;
+    std::uint32_t length_ = 0;  // bytes of audio in a WAV file; 0 for raw audio
+    std::uint32_t left_ = 0;
+    std::uint32_t rate_ = 48000;
+    std::uint32_t channels_ = 2;
+    std::uint32_t bits_ = 16;
+    bool floating_ = false;
+    bool loop_ = false;
+    bool finished_ = false;
+};
+
+using Settings = std::map<std::string, std::string>;
+
+bool read_text(const std::string& path, std::string& out) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        return false;
+    }
+    std::ostringstream text;
+    text << file.rdbuf();
+    out = text.str();
+    return true;
+}
+
+std::string trimmed(const std::string& text) { return nexuswave::dsp::detail::trimmed(text); }
+
+// Takes "key = value" into the settings; only the keys that are already there are accepted.
+bool take_setting(Settings& settings, const std::string& line) {
+    const std::size_t equals = line.find('=');
+    if (equals == std::string::npos) {
+        return false;
+    }
+    const auto at = settings.find(trimmed(line.substr(0, equals)));
+    if (at == settings.end()) {
+        return false;
+    }
+    at->second = trimmed(line.substr(equals + 1));
+    return true;
+}
+
+bool whole_number(const std::string& text, unsigned long& out) {
+    if (text.empty() || text.size() > 9 || text.find_first_not_of("0123456789") != std::string::npos) {
+        return false;
+    }
+    out = std::strtoul(text.c_str(), nullptr, 10);
+    return true;
+}
+
+// Where the composite goes: a stream (file or standard output), a sound device, both or neither.
+class Outputs {
+public:
+    ~Outputs() {
+        if (file_ != nullptr && file_ != stdout) {
+            std::fclose(file_);
+        }
+#ifndef _WIN32
+        if (device_ != nullptr) {
+            pclose(device_);
+        }
+#endif
+    }
+
+    bool open(const std::string& output, const std::string& device, std::string& error) {
+        if (output == "-") {
+#ifdef _WIN32
+            _setmode(_fileno(stdout), _O_BINARY);
+#endif
+            file_ = stdout;
+        } else if (output != "off" && !output.empty()) {
+            file_ = std::fopen(output.c_str(), "wb");
+            if (file_ == nullptr) {
+                error = "cannot write " + output;
+                return false;
+            }
+        }
+        if (device == "off" || device.empty()) {
+            return true;
+        }
+#ifdef _WIN32
+        error = "a sound device is only supported on Linux";
+        return false;
+#else
+        if (device.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:,=_.-") != std::string::npos) {
+            error = "the device name has characters that are not accepted";
+            return false;
+        }
+        const std::string command = "aplay -q -t raw -f FLOAT_LE -c 1 -r " + std::to_string(kRate) + " -D " + device;
+        device_ = popen(command.c_str(), "w");
+        if (device_ == nullptr) {
+            error = "aplay could not be started";
+            return false;
+        }
+        return true;
+#endif
+    }
+
+    bool has_device() const { return device_ != nullptr; }
+
+    // False when a reader has gone or a disk is full.
+    bool write(const float* samples, std::size_t count) {
+        for (std::FILE* to : {file_, device_}) {
+            if (to != nullptr && (std::fwrite(samples, sizeof(float), count, to) != count || std::fflush(to) != 0)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+private:
+    std::FILE* file_ = nullptr;
+    std::FILE* device_ = nullptr;
+};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    std::string config_path = "config/chain_run.conf";
+    std::string rtp_path = "config/audio_input.conf";
+    std::vector<std::string> overrides;
+    for (int i = 1; i < argc; i += 2) {
+        const std::string name = argv[i];
+        if (i + 1 >= argc || (name != "--config" && name != "--rtp-config" && name != "--set")) {
+            return fail("usage: mpx_chain [--config FILE] [--rtp-config FILE] [--set key=value ...]");
+        }
+        if (name == "--config") {
+            config_path = argv[i + 1];
+        } else if (name == "--rtp-config") {
+            rtp_path = argv[i + 1];
+        } else {
+            overrides.emplace_back(argv[i + 1]);
+        }
+    }
+
+    Settings settings{{"input", "tone"},       {"file", ""},      {"loop", "off"},    {"processor", "safe"},
+                      {"pre_emphasis_us", "50"}, {"rds_pi", ""},  {"rds_ps", ""},     {"rds_text", ""},
+                      {"output", "off"},       {"device", "off"}, {"seconds", "0"},   {"report_s", "10"}};
+    std::string text;
+    if (!read_text(config_path, text)) {
+        return fail("cannot read " + config_path);
+    }
+    std::istringstream lines(text);
+    for (std::string line; std::getline(lines, line);) {
+        line = trimmed(line.substr(0, line.find('#')));
+        if (!line.empty() && !take_setting(settings, line)) {
+            return fail(config_path + ": not accepted: " + line);
+        }
+    }
+    for (const std::string& line : overrides) {
+        if (!take_setting(settings, line)) {
+            return fail("not accepted: " + line);
+        }
+    }
+
+    const std::string input = settings["input"];
+    unsigned long seconds = 0;
+    unsigned long report = 0;
+    unsigned long emphasis = 0;
+    if (!whole_number(settings["seconds"], seconds) || !whole_number(settings["report_s"], report) || report == 0 ||
+        !whole_number(settings["pre_emphasis_us"], emphasis) || (emphasis != 50 && emphasis != 75)) {
+        return fail("seconds, report_s or pre_emphasis_us is not accepted");
+    }
+    if (input != "tone" && input != "wav" && input != "pcm" && input != "rtp") {
+        return fail("input must be tone, wav, pcm or rtp");
+    }
+    const bool to_file = settings["output"] != "off" && settings["output"] != "-" && !settings["output"].empty();
+    if (to_file && seconds == 0) {
+        return fail("a file as output needs seconds above 0");
+    }
+    nexuswave::dsp::ProcessorProfile profile;
+    const bool process = settings["processor"] != "off";
+    if (process && !nexuswave::dsp::built_in_profile(settings["processor"], profile)) {
+        return fail("processor must be off, safe, speech or music");
+    }
+
+    nexuswave::dsp::MpxConfig mpx;
+    mpx.sample_rate = kRate;
+    mpx.pre_emphasis_us = static_cast<double>(emphasis);
+
+    nexuswave::dsp::MpxGenerator local;
+    nexuswave::dsp::MpxGenerator* generator = &local;
+    local.configure(mpx);
+
+    ToneSource tone;
+    FileSource file;
+    std::unique_ptr<nexuswave::ProcessedSource> processed;
+    std::unique_ptr<nexuswave::dsp::RateConvertingSource> converted;
+#ifndef _WIN32
+    nexuswave::AudioChain chain;
+    nexuswave::UdpInput udp;
+    nexuswave::UdpInput second;
+#endif
+    const bool network = input == "rtp";
+    std::string error;
+    if (network) {
+#ifdef _WIN32
+        return fail("input = rtp is only supported on Linux");
+#else
+        nexuswave::UdpInputConfig udp_config;
+        nexuswave::UdpInputConfig second_config;
+        nexuswave::AudioChainConfig config;
+        if (!read_text(rtp_path, text) || !nexuswave::parse_audio_input_config(text, udp_config, second_config, config)) {
+            return fail("cannot use " + rtp_path);
+        }
+        udp_config.listen = true;
+        config.mpx.pre_emphasis_us = mpx.pre_emphasis_us;
+        config.process = process;
+        config.processor = profile.settings;
+        if (!chain.configure(config)) {
+            return fail("the settings of " + rtp_path + " are not valid");
+        }
+        if (!udp.open(udp_config) || (second_config.listen && !second.open(second_config))) {
+            return fail("the audio port could not be opened");
+        }
+        std::fprintf(stderr, "mpx_chain: listening for RTP on %s:%u\n", udp_config.bind_address.c_str(),
+                     static_cast<unsigned>(udp.port()));
+        generator = &chain.generator();
+#endif
+    } else {
+        nexuswave::dsp::AudioSource* source = &tone;
+        if (input != "tone") {
+            if (!file.open(settings["file"], input == "wav", settings["loop"] == "on", error)) {
+                return fail(error);
+            }
+            source = &file;
+        }
+        if (process) {
+            processed = std::make_unique<nexuswave::ProcessedSource>(*source, profile.settings);
+            source = processed.get();
+        }
+        converted = std::make_unique<nexuswave::dsp::RateConvertingSource>(*source, kRate);
+        if (!converted->valid()) {
+            return fail("the rate of the audio is not supported");
+        }
+    }
+
+    if (!settings["rds_pi"].empty()) {
+        char* end = nullptr;
+        const unsigned long pi = std::strtoul(settings["rds_pi"].c_str(), &end, 16);
+        nexuswave::dsp::RdsIdentity identity;
+        identity.pi = static_cast<std::uint16_t>(pi);
+        identity.pty = 10;
+        if (*end != '\0' || pi == 0 || pi > 0xFFFF || !generator->rds().set_identity(identity) ||
+            !generator->rds().set_ps(settings["rds_ps"]) || !generator->rds().set_radiotext(settings["rds_text"])) {
+            return fail("rds_pi, rds_ps or rds_text is not accepted");
+        }
+    }
+
+    Outputs outputs;
+    if (!outputs.open(settings["output"], settings["device"], error)) {
+        return fail(error);
+    }
+#ifndef _WIN32
+    std::signal(SIGPIPE, SIG_IGN);
+#endif
+    std::fprintf(stderr,
+                 "mpx_chain: SIMULATED chain (no transmitter): input=%s processor=%s pre_emphasis=%lu output=%s device=%s\n",
+                 input.c_str(), settings["processor"].c_str(), emphasis, settings["output"].c_str(), settings["device"].c_str());
+
+    // The clock of the computer sets the pace, unless a sound device does it or a file is being made.
+    const bool paced = !outputs.has_device() && !to_file;
+    std::vector<float> composite(kBlock);
+    auto next = std::chrono::steady_clock::now();
+    float peak = 0.0F;
+    for (unsigned long long block = 0; seconds == 0 || block < seconds * 100ULL; ++block) {
+        if (network) {
+#ifndef _WIN32
+            const auto now = static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch())
+                    .count());
+            udp.poll(chain, 64, 0, now);
+            if (second.is_open()) {
+                second.poll(chain, 64, 1, now);
+            }
+            chain.poll(now);
+            chain.render(composite.data(), composite.size());
+#endif
+        } else {
+            generator->render(*converted, composite.data(), composite.size());
+        }
+        for (const float sample : composite) {
+            peak = std::fabs(sample) > peak ? std::fabs(sample) : peak;
+        }
+        if (!outputs.write(composite.data(), composite.size())) {
+            return fail("the output was closed");
+        }
+        if ((block + 1) % (report * 100ULL) == 0) {
+            const nexuswave::dsp::MpxCounters& counters = generator->counters();
+            unsigned long long packets = 0;
+            unsigned long long lost = 0;
+#ifndef _WIN32
+            if (network) {
+                packets = chain.stream_counters().packets;
+                lost = chain.stream_counters().lost;
+            }
+#endif
+            std::fprintf(stderr,
+                         "mpx_chain: SIMULATED t=%llus peak=%.1fkHz silent_frames=%llu clipped=%llu rtp_packets=%llu "
+                         "rtp_lost=%llu\n",
+                         (block + 1) / 100ULL, peak * 75.0, static_cast<unsigned long long>(counters.underrun),
+                         static_cast<unsigned long long>(counters.audio_clipped), packets, lost);
+            peak = 0.0F;
+        }
+        if (paced) {
+            next += std::chrono::milliseconds(10);
+            std::this_thread::sleep_until(next);
+        }
+        if (input != "tone" && !network && file.finished()) {
+            break;
+        }
+    }
+    return 0;
+}

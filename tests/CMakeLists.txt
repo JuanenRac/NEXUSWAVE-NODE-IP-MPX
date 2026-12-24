@@ -23,6 +23,10 @@ if(UNIX)
   target_compile_definitions(test_audio_chain PRIVATE AUDIO_INPUT_CONF="${CMAKE_CURRENT_SOURCE_DIR}/../config/audio_input.conf")
   add_test(NAME audio_chain COMMAND test_audio_chain)
 
+  # The chain runner for a computer, tried by tests/test_chain_run.py.
+  add_executable(mpx_chain ../tools/mpx_chain.cpp)
+  target_link_libraries(mpx_chain Threads::Threads)
+
   # The readings of the chain over the MQTT link of the common base, on a double of the client.
   add_executable(test_link_app test_link_app.cpp)
   target_include_directories(test_link_app PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../core")
