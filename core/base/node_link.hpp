@@ -24,6 +24,7 @@
 #include "health.hpp"
 #include "identity.hpp"
 #include "json.hpp"
+#include "node_config.hpp"
 #include "topic.hpp"
 
 namespace nexuswave {
@@ -81,6 +82,15 @@ struct PanelView {
     bool simulated = false;  // true when nothing was measured: the panel says so
 };
 
+// One function of a node that its web panel switches or sets, used at once. name: lower case letters, digits and
+// underscores; kind: "switch" (value "0" or "1"), "choice" (one of choices) or "text".
+struct PanelControl {
+    std::string name;
+    std::string kind;
+    std::string value;
+    std::vector<std::string> choices;
+};
+
 // One alarm of the contract (node.alarm.event). The same code is given again, not active, to clear it.
 struct NodeAlarm {
     std::string code;      // lower case letters, digits and underscores
@@ -110,6 +120,17 @@ public:
     // What the web panel shows; false when there is nothing. Called from the thread of the panel, so a node that changes
     // what it gives here from another thread guards it.
     virtual bool panel_view(PanelView&) { return false; }
+    // The functions the web panel switches or sets; empty: none. Only a signed-in panel asks, from its own thread.
+    virtual std::vector<PanelControl> panel_controls() { return {}; }
+    // Empty when the value was taken and put in use, else why not (lower case letters, digits, underscores, commas).
+    virtual std::string set_control(const std::string& /*name*/, const std::string& /*value*/) { return "unknown_control"; }
+    // The settings of this start, given once before the panel and the link start.
+    virtual void use_settings(const Settings&) {}
+    // The simulations the node has, for trying it without hardware; empty: none, else the first is "off". They are never
+    // kept after a restart and switch nothing on: what they give is made up and marked as simulated.
+    virtual std::vector<std::string> sim_modes() { return {}; }
+    virtual std::string sim_mode() { return "off"; }
+    virtual bool set_sim(const std::string& /*mode*/) { return false; }
     // Every alarm the node knows about, active or not. Called from the thread of tick() and of on_connected().
     virtual std::vector<NodeAlarm> alarms() { return {}; }
 };

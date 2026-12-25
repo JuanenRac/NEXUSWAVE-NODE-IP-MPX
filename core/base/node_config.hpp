@@ -6,15 +6,17 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "sha256.hpp"
 
 namespace nexuswave {
 
-constexpr std::size_t kMaxConfigBytes = 1024;
+constexpr std::size_t kMaxConfigBytes = 2048;
 
 class BlobStore {
 public:
@@ -63,6 +65,59 @@ inline bool is_netmask(std::uint32_t mask) {
     return mask != 0 && host != 0 && (host & (host + 1U)) == 0;
 }
 
+// One step of a power timetable: from this minute of the day on, this many watts.
+struct PowerSlot {
+    int minute = 0;
+    std::uint32_t watts = 0;
+};
+
+constexpr std::size_t kMaxPowerSlots = 12;
+
+// "HH:MM=watts" separated by commas, each time once; empty is an empty timetable. The steps come back in the order of
+// the day. False, and out is not changed, for anything else.
+inline bool parse_power_slots(const std::string& text, std::vector<PowerSlot>& out) {
+    std::vector<PowerSlot> slots;
+    const auto digit = [](char c) { return c >= '0' && c <= '9'; };
+    for (std::size_t at = 0; !text.empty();) {
+        const std::size_t end = std::min(text.find(',', at), text.size());
+        const std::string item = text.substr(at, end - at);
+        if (item.size() < 7 || item.size() > 12 || !digit(item[0]) || !digit(item[1]) || item[2] != ':' || !digit(item[3]) ||
+            !digit(item[4]) || item[5] != '=') {
+            return false;
+        }
+        const int hour = (item[0] - '0') * 10 + (item[1] - '0');
+        const int minute = (item[3] - '0') * 10 + (item[4] - '0');
+        PowerSlot slot{hour * 60 + minute, 0};
+        for (std::size_t i = 6; i < item.size(); ++i) {
+            if (!digit(item[i])) return false;
+            slot.watts = slot.watts * 10 + static_cast<std::uint32_t>(item[i] - '0');
+        }
+        if (hour > 23 || minute > 59 || slot.watts > 100000 || slots.size() >= kMaxPowerSlots) return false;
+        auto place = slots.begin();
+        while (place != slots.end() && place->minute < slot.minute) ++place;
+        if (place != slots.end() && place->minute == slot.minute) return false;
+        slots.insert(place, slot);
+        if (end == text.size()) break;
+        at = end + 1;
+    }
+    out = slots;
+    return true;
+}
+
+// Minutes to add to UTC, -720 to 840.
+inline bool parse_utc_offset(const std::string& text, int& out) {
+    const std::size_t start = !text.empty() && text[0] == '-' ? 1 : 0;
+    if (text.size() <= start || text.size() > start + 3 || text.find_first_not_of("0123456789", start) != std::string::npos) {
+        return false;
+    }
+    int number = 0;
+    for (std::size_t i = start; i < text.size(); ++i) number = number * 10 + (text[i] - '0');
+    if (start == 1) number = -number;
+    if (number < -720 || number > 840) return false;
+    out = number;
+    return true;
+}
+
 // The settings and their defaults. Updates are off until somebody switches them on.
 struct Settings {
     std::string node_id = "node-1";
@@ -77,6 +132,12 @@ struct Settings {
     std::string audio_listen = "0";  // used by a node that receives audio from the network
     std::string ntp_server;  // empty: the node does not know the time of day
     std::string web_panel = "0";  // "1" serves the web panel over HTTPS; it also needs a panel password
+    std::string panel_sim = "1";  // "1" lets the signed-in panel switch the simulation of a node on and off
+    std::string power_control = "0";  // used by a node that controls a transmitter: "1" takes power orders
+    std::string max_power_w = "0";    // and the most it lets them ask for, in watts; "0": none set, no order is taken
+    std::string power_schedule = "0";  // "1": the node follows its own power timetable, within max_power_w
+    std::string power_slots;           // "HH:MM=watts,..." (parse_power_slots)
+    std::string power_utc_offset_min = "0";  // local time of the timetable; summer time is not applied by itself
     // Network audio, for a node that receives it. Empty: as the image was built; a switch is "0" off or "1" on.
     std::string audio_multicast, audio_group, audio_group_b, audio_redundancy, audio_rtcp, audio_ptp, audio_ptp_domain;
     std::string audio_link_offset_ms, audio_sap, audio_sap_session, audio_jitter_stats;
@@ -94,10 +155,26 @@ struct Settings {
             const bool scheme = value.rfind("mqtt://", 0) == 0 || value.rfind("mqtts://", 0) == 0;
             if (!value.empty() && (value.size() > 128 || !scheme || !only_of(value, ":/.-_[]"))) return false;
             mqtt_uri = value;
-        } else if (key == "update_direct" || key == "update_github" || key == "audio_listen" || key == "web_panel") {
+        } else if (key == "update_direct" || key == "update_github" || key == "audio_listen" || key == "web_panel" ||
+                   key == "panel_sim" || key == "power_control" || key == "power_schedule") {
             if (value != "0" && value != "1") return false;
             (key == "update_direct" ? update_direct : key == "update_github" ? update_github : key == "audio_listen" ? audio_listen
-                                                                                                                  : web_panel) = value;
+             : key == "web_panel" ? web_panel : key == "panel_sim" ? panel_sim : key == "power_control" ? power_control
+             : power_schedule) = value;
+        } else if (key == "max_power_w") {
+            if (value.empty() || value.size() > 6 || value.find_first_not_of("0123456789") != std::string::npos ||
+                std::stoul(value) > 100000) {
+                return false;
+            }
+            max_power_w = value;
+        } else if (key == "power_slots") {
+            std::vector<PowerSlot> slots;
+            if (!parse_power_slots(value, slots)) return false;
+            power_slots = value;
+        } else if (key == "power_utc_offset_min") {
+            int minutes = 0;
+            if (!parse_utc_offset(value, minutes)) return false;
+            power_utc_offset_min = value;
         } else if (key == "ntp_server") {
             if (value.size() > 64 || !only_of(value, ".-")) return false;
             ntp_server = value;
@@ -143,6 +220,9 @@ struct Settings {
                 {"update_github", update_github}, {"github_owner", github_owner},
                 {"ip_address", ip_address}, {"ip_netmask", ip_netmask}, {"ip_gateway", ip_gateway}, {"ip_dns", ip_dns},
                 {"audio_listen", audio_listen}, {"ntp_server", ntp_server}, {"web_panel", web_panel},
+                {"panel_sim", panel_sim}, {"power_control", power_control}, {"max_power_w", max_power_w},
+                {"power_schedule", power_schedule}, {"power_slots", power_slots},
+                {"power_utc_offset_min", power_utc_offset_min},
                 {"audio_multicast", audio_multicast}, {"audio_group", audio_group}, {"audio_group_b", audio_group_b},
                 {"audio_redundancy", audio_redundancy}, {"audio_rtcp", audio_rtcp}, {"audio_ptp", audio_ptp},
                 {"audio_ptp_domain", audio_ptp_domain}, {"audio_link_offset_ms", audio_link_offset_ms},

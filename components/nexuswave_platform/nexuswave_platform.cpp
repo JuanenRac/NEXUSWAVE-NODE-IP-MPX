@@ -185,6 +185,7 @@ const Settings& start_node(const char* component, const Settings& first_settings
     add_link_commands();  // before the console starts
     static NodeApp common;
     NodeApp& node = app != nullptr ? *app : common;
+    node.use_settings(settings);
     start_services(config, settings, identity, status, slots, node);
     start_link(settings, status.health, &node);
     return settings;
