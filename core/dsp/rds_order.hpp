@@ -71,7 +71,9 @@ public:
 
 private:
     bool use(const RdsConfig& config) {
-        return (live_ != nullptr ? live_->apply(config) : scheduler_.set_config(config)).empty();
+        if (live_ != nullptr) return live_->apply(config).empty();
+        scheduler_.rearm_warning();
+        return scheduler_.set_config(config).empty();
     }
 
     RdsScheduler& scheduler_;
