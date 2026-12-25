@@ -108,6 +108,13 @@ public:
     std::vector<std::string> capabilities() override { return app_ != nullptr ? app_->capabilities() : std::vector<std::string>{}; }
     std::string pin_map() override { return kPinMap; }
     bool view(PanelView& out) override { return app_ != nullptr && app_->panel_view(out); }
+    std::vector<std::string> sim_modes() override { return app_ != nullptr ? app_->sim_modes() : std::vector<std::string>{}; }
+    std::string sim_mode() override { return app_ != nullptr ? app_->sim_mode() : "off"; }
+    bool set_sim(const std::string& mode) override { return app_ != nullptr && app_->set_sim(mode); }
+    std::vector<PanelControl> controls() override { return app_ != nullptr ? app_->panel_controls() : std::vector<PanelControl>{}; }
+    std::string set_control(const std::string& name, const std::string& value) override {
+        return app_ != nullptr ? app_->set_control(name, value) : "unknown_control";
+    }
     bool may_restart() override { return app_ == nullptr || app_->may_restart(); }
     void restart() override {
         xTaskCreate(

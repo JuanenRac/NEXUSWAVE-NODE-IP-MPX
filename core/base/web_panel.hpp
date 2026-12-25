@@ -53,6 +53,11 @@ public:
     virtual std::vector<std::string> capabilities() = 0;
     virtual std::string pin_map() = 0;  // JSON
     virtual bool view(PanelView&) { return false; }  // the readings of the node; false when it has none
+    virtual std::vector<std::string> sim_modes() { return {}; }  // the simulations of the node; empty: none
+    virtual std::string sim_mode() { return "off"; }
+    virtual bool set_sim(const std::string&) { return false; }
+    virtual std::vector<PanelControl> controls() { return {}; }  // the functions of the node; empty: none
+    virtual std::string set_control(const std::string&, const std::string&) { return "unknown_control"; }
     virtual bool may_restart() = 0;
     virtual void restart() = 0;  // returns first, restarts shortly after
 };
@@ -151,6 +156,9 @@ public:
             response.set_cookie = cookie("", 0);
             return response;
         }
+        if (post && request.path == "/api/sim") return change_sim(request.body);
+        if (!post && request.path == "/api/controls") return ok(controls());
+        if (post && request.path == "/api/control") return change_control(request.body);
         if (post && request.path == "/api/restart") {
             if (!host_.may_restart()) return error(409, "not_now");
             host_.restart();
@@ -245,6 +253,38 @@ private:
         return open_session(fresh, now_ms);
     }
 
+    // Only a signed-in session gets here: the one password of the panel is that of its administrator.
+    PanelResponse change_sim(const std::string& body) {
+        if (config_.settings().panel_sim != "1") return error(403, "sim_off");
+        if (host_.sim_modes().empty()) return error(404, "not_found");
+        Json root;
+        const std::string* mode = parse_json(body, root) ? root.string_of("mode") : nullptr;
+        if (mode == nullptr) return error(400, "request");
+        if (!host_.set_sim(*mode)) return error(400, "not_accepted");
+        return ok("{}");
+    }
+
+    std::string controls() const {
+        std::string items;
+        for (const PanelControl& control : host_.controls()) {
+            items += (items.empty() ? "" : ",") + std::string("{\"name\":") + json_string(control.name) +
+                     ",\"kind\":" + json_string(control.kind) + ",\"value\":" + json_string(control.value) +
+                     ",\"choices\":" + json_list(control.choices) + "}";
+        }
+        return "{\"controls\":[" + items + "]}";
+    }
+
+    PanelResponse change_control(const std::string& body) {
+        Json root;
+        if (!parse_json(body, root)) return error(400, "request");
+        const std::string* name = root.string_of("name");
+        const std::string* value = root.string_of("value");
+        if (name == nullptr || value == nullptr) return error(400, "request");
+        const std::string refusal = host_.set_control(*name, *value);
+        if (refusal.empty()) return ok("{}");
+        return PanelResponse{400, "{\"error\":\"not_accepted\",\"reason\":" + json_string(refusal) + "}", {}};
+    }
+
     std::string readings() const {
         PanelView view;
         const bool available = host_.view(view);
@@ -254,7 +294,13 @@ private:
                      ",\"value\":" + json_string(reading.value) + ",\"state\":" + json_string(reading.state) + "}";
         }
         return std::string("{\"available\":") + (available ? "true" : "false") + ",\"simulated\":" +
-               (view.simulated ? "true" : "false") + ",\"readings\":[" + items + "]}";
+               (view.simulated ? "true" : "false") + ",\"readings\":[" + items + "]" + simulation() + "}";
+    }
+
+    std::string simulation() const {
+        const std::vector<std::string> modes = config_.settings().panel_sim == "1" ? host_.sim_modes() : std::vector<std::string>{};
+        if (modes.empty()) return "";
+        return ",\"sim\":{\"mode\":" + json_string(host_.sim_mode()) + ",\"modes\":" + json_list(modes) + "}";
     }
 
     std::string settings() const {

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Common base copied from NEXUSWAVE-FIRMWARE: the settings of the web panel are grouped by area (the audio on the network among them) with names in eight languages, and everything that is on or off is chosen from a list. Tried on a PC, not on a board.
+- Common base updated to the one of the other nodes: the web panel also switches the simulation and shows lists of names as they are sent.
+
 ## [0.0.5] - AES67 and a new broker port for the FM chain
 
 - `deploy/install_chain.py --link-studio`: its broker now listens on 127.0.0.1:18885 (18883 is used by other software that may share the computer), and nothing is changed when the port is taken. A link made by an earlier version is moved to the new port.
