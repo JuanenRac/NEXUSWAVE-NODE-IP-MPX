@@ -44,6 +44,26 @@ inline char32_t rds_character(std::uint8_t code) {
     }
 }
 
+// The UTF-8 text of codes of the table. A code without a character is left out.
+inline std::string rds_decode_text(const std::string& codes) {
+    std::string text;
+    for (const char code : codes) {
+        const char32_t c = rds_character(static_cast<std::uint8_t>(code));
+        if (c == 0) continue;
+        if (c < 0x80) {
+            text += static_cast<char>(c);
+        } else if (c < 0x800) {
+            text += static_cast<char>(0xC0U | (c >> 6));
+            text += static_cast<char>(0x80U | (c & 0x3FU));
+        } else {
+            text += static_cast<char>(0xE0U | (c >> 12));
+            text += static_cast<char>(0x80U | ((c >> 6) & 0x3FU));
+            text += static_cast<char>(0x80U | (c & 0x3FU));
+        }
+    }
+    return text;
+}
+
 // Code of a character. Returns false for one that is not in the table: it is never replaced by another.
 inline bool rds_code_of(char32_t character, std::uint8_t& code) {
     // The sharp s of code 0x8D is drawn like a Greek beta and some decoders read it as one.

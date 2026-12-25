@@ -64,6 +64,12 @@ inline RdsGroup rds_make_group(const std::array<std::uint16_t, 4>& info, int seg
     return group;
 }
 
+// Block B: group type, version, TP, programme type and the five bits of the group.
+inline std::uint16_t rds_block_b(unsigned type, bool version_b, bool tp, unsigned pty, unsigned low) {
+    return static_cast<std::uint16_t>(((type & 0x0FU) << 12) | ((version_b ? 1U : 0U) << 11) | ((tp ? 1U : 0U) << 10) |
+                                      ((pty & 0x1FU) << 5) | (low & 0x1FU));
+}
+
 // Group 0A with two characters of the name per group and a pair of alternative frequency codes in block C.
 // Segment s carries decoder identification bit (3 - s).
 inline RdsGroup rds_group_0a(const RdsStation& station, int segment, std::uint16_t af_pair = kRdsNoAf) {

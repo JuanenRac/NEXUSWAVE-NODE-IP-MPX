@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "rds_config.hpp"
+#include "rds_live.hpp"
 #include "rds_scheduler.hpp"
 
 namespace nexuswave::dsp {
@@ -38,12 +39,16 @@ class RdsOrders {
 public:
     RdsOrders(RdsScheduler& scheduler, RdsStore& store) : scheduler_(scheduler), store_(store) {}
 
+    // With a live layer the settings go through it, so that the timetable and the inputs work over them.
+    RdsOrders(RdsLive& live, RdsStore& store) : scheduler_(live.scheduler()), store_(store), live_(&live) {}
+
     // At start: puts the kept settings in use. False when there are none or they no longer pass the rules.
     bool restore() {
         std::string text;
         if (!store_.load(text)) return false;
-        const RdsParseResult read = rds_parse(text);
-        return read.ok && scheduler_.set_config(read.config).empty();
+        RdsParseResult read = rds_parse(text);
+        read.config.ews.alarm = RdsAlarm::kOff;  // a restart never brings an old warning back on air
+        return read.ok && use(read.config);
     }
 
     // now_ms is the time since 1970 when the node knows it. Refused settings leave the ones in use as they are.
@@ -60,13 +65,18 @@ public:
         }
         // Kept first: what is in use is always what a restart brings back.
         if (!store_.save(order.settings)) return {{"ack", ""}, {"failed", "not_saved"}};
-        scheduler_.set_config(read.config);
+        use(read.config);
         return {{"ack", ""}, {"done", ""}};
     }
 
 private:
+    bool use(const RdsConfig& config) {
+        return (live_ != nullptr ? live_->apply(config) : scheduler_.set_config(config)).empty();
+    }
+
     RdsScheduler& scheduler_;
     RdsStore& store_;
+    RdsLive* live_ = nullptr;
 };
 
 }  // namespace nexuswave::dsp

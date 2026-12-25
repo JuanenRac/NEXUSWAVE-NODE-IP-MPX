@@ -280,7 +280,11 @@ private:
         const std::string* name = root.string_of("name");
         const std::string* value = root.string_of("value");
         if (name == nullptr || value == nullptr) return error(400, "request");
-        const std::string refusal = host_.set_control(*name, *value);
+        // A function whose name ends in "_alarm" puts a warning on air: anything but "off" needs the person's word for it.
+        const bool alarm = name->size() > 6 && name->compare(name->size() - 6, 6, "_alarm") == 0 && *value != "off";
+        const std::string* confirm = root.string_of("confirm");
+        const std::string refusal = alarm && (confirm == nullptr || *confirm != "yes") ? std::string("confirmation_needed")
+                                                                                      : host_.set_control(*name, *value);
         if (refusal.empty()) return ok("{}");
         return PanelResponse{400, "{\"error\":\"not_accepted\",\"reason\":" + json_string(refusal) + "}", {}};
     }
