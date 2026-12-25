@@ -99,7 +99,7 @@ void run(void* argument) {
         }
         if (listening) listening = chain.network.poll(chain.audio, arrived);
         const std::int64_t before = esp_timer_get_time();
-        chain.audio.render(composite.data(), composite.size());  // no output driver: the samples are dropped here
+        chain.audio.render(composite.data(), composite.size(), arrived);  // no output driver: the samples are dropped here
         chain.app->observe(composite.data(), composite.size());
         const std::int64_t now = esp_timer_get_time();
         // With no port open there is no audio to tell about.

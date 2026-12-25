@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Network audio with a link offset: the node now plays each sample at its moment of the PTP clock, so that all the receivers of a stream are in step whatever their network delay, packet time or moment of rendering, and follows its output clock the same way. New key `link_align` (on; off keeps the earlier behaviour of holding the amount of audio). In simulation the difference between four receivers went from 7 ms to 0.03 ms. Not tried on a board or with a PTP grandmaster.
+- Two network paths: only the copy that is used steers the link offset (the slower path used to pull it), and the node counts for each path the packets it never brought and how long it arrived after the other.
+- Readings of the node: `sync_error_us`, `path_a_up`, `path_b_up`, `path_a_missed`, `path_b_missed` and `path_differential_ms` in `audio.mpx.status`.
+- Test of receivers on a common clock with loss, reordering, two paths and one of them cut (`tests/test_sync.cpp`).
 - Common base copied from NEXUSWAVE-FIRMWARE: the node has the settings `power_fallback` and `power_fallback_delay_s` (used by a node that controls a transmitter) and the web panel has their texts in eight languages. Host tests only.
 - The locked copy of NEXUSWAVE-AUDIO-DSP is refreshed: the audio low-pass filter and the composite clipper use less processor time with the same output, bit for bit (checked on a PC).
 

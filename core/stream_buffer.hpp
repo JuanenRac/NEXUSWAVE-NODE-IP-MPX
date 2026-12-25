@@ -78,6 +78,7 @@ public:
         batching_ = false;
         unmeasured_ = 0;
         played_ = 0;
+        aligned_ = false;
     }
 
     // Changes the audio to hold after an arrival, between 5 ms and half the capacity, as a fixed link offset asks for. A
@@ -87,7 +88,7 @@ public:
         const std::uint64_t wanted = frames < least ? least : frames > capacity_ / 2 ? capacity_ / 2 : frames;
         const std::uint64_t change = wanted > target_ ? wanted - target_ : target_ - wanted;
         target_ = wanted;
-        if (playing_ && change > least && written_ - length_ >= target_) {
+        if (playing_ && !aligned_ && change > least && written_ - length_ >= target_) {
             jump_to_target();
         }
     }
@@ -100,7 +101,7 @@ public:
 
     void end_batch() {
         batching_ = false;
-        if (playing_ && unmeasured_ > 0) {
+        if (playing_ && !aligned_ && unmeasured_ > 0) {
             follow(static_cast<double>(unmeasured_) / config_.sample_rate);
         }
         unmeasured_ = 0;
@@ -125,6 +126,9 @@ public:
             jump_to_target();
             counters_.dropped += index_ - before;
             return;
+        }
+        if (aligned_) {
+            return;  // align() steers the speed
         }
         if (batching_) {
             unmeasured_ += count;
@@ -167,6 +171,43 @@ public:
     }
 
     bool playing() const { return playing_; }
+
+    // Steers by a playout time in place of the fill, for a receiver that shares a clock with the sender. `late` is how many
+    // source frames the next pop() is behind where that time says it should be (negative: ahead). The first call after the
+    // audio starts, and an error above 5 ms, move the read position at once; a smaller one is followed by the speed
+    // correction. elapsed is the time since the last call, in seconds. False, and the fill steers again, when the buffer is
+    // not playing or does not hold the audio of that moment.
+    bool align(double late, double elapsed) {
+        if (!playing_ || !std::isfinite(late)) {
+            return false;
+        }
+        const double limit = config_.sample_rate * 0.005;
+        if (!aligned_ || played_ == 0 || late > limit || late < -limit) {
+            const double wanted = static_cast<double>(index_) + fraction() + late;
+            const std::uint64_t held = written_ > capacity_ + length_ ? written_ - capacity_ : length_;
+            if (wanted < static_cast<double>(held) || wanted + static_cast<double>(length_ / 2) + 1.0 >= static_cast<double>(written_)) {
+                aligned_ = false;
+                return false;
+            }
+            aligned_ = true;
+            index_ = static_cast<std::uint64_t>(wanted);
+            fraction_ = static_cast<std::uint32_t>((wanted - static_cast<double>(index_)) * 4294967296.0);
+            smoothed_ = 0.0;
+            if (late > limit || late < -limit) {
+                played_ = 0;  // a jump that can be heard starts with the fade
+            }
+            correct(integral_);
+            return true;
+        }
+        steer(late / config_.sample_rate, elapsed);
+        return true;
+    }
+    // Back to steering by the fill, when the clock is lost.
+    void release_alignment() { aligned_ = false; }
+    bool aligned() const { return aligned_; }
+
+    // Frames pushed since the start, the silence that replaced lost audio included.
+    std::uint64_t pushed() const { return written_ - length_; }
 
     // How much faster than nominal the buffer is being read, in parts per million: the drift of the source once settled.
     double correction_ppm() const { return correction_ * 1.0e6; }
@@ -230,6 +271,7 @@ private:
     void jump_to_target() {
         index_ = written_ - target_;
         fraction_ = 0;
+        aligned_ = false;
         smoothed_ = 0.0;
         played_ = 0;
     }
@@ -246,8 +288,10 @@ private:
 
     // Proportional and integral control of the fill, measured right after an arrival so that the size of the packets does not
     // show in it. Critically damped: the integral ends up holding the drift of the source.
-    void follow(double elapsed) {
-        const double error = (fill() - static_cast<double>(target_)) / config_.sample_rate;
+    void follow(double elapsed) { steer((fill() - static_cast<double>(target_)) / config_.sample_rate, elapsed); }
+
+    // error: seconds the reading is behind where it should be.
+    void steer(double error, double elapsed) {
         smoothed_ += (error - smoothed_) * elapsed / (config_.smoothing_s + elapsed);
         integral_ = limited(integral_ + config_.loop_rate * config_.loop_rate * smoothed_ * elapsed);
         correct(limited(2.0 * config_.loop_rate * smoothed_ + integral_));
@@ -283,6 +327,7 @@ private:
     std::uint64_t step_ = 1ULL << 32;
     bool playing_ = false;
     bool batching_ = false;
+    bool aligned_ = false;  // steered by a playout time, not by the fill
     std::uint64_t unmeasured_ = 0;  // frames pushed in the open batch
     std::uint64_t played_ = 0;      // frames read since the audio started or jumped, for the fade
     double smoothed_ = 0.0;

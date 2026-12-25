@@ -72,7 +72,22 @@ public:
         const double capacity = static_cast<double>(config.buffer.capacity_ms) * config.buffer.sample_rate / 1000.0;
         const bool playing = chain.buffer().playing() && capacity > 0.0;
         const double fill = playing ? chain.buffer().fill() / capacity : 0.0;
+        // What shows that the node plays in step with the others and that both networks still arrive.
+        NetworkState network;
+        network.synchronised = chain.synchronised();
+        network.sync_error_us = chain.sync_error_us();
+        if (chain.protector().enabled()) {
+            const ProtectionCounters& merged = chain.protector().counters();
+            network.two_paths = merged.path[1].received > 0;
+            for (std::size_t p = 0; p < kPaths; ++p) {
+                network.up[p] = chain.path_up(p);
+                network.missed[p] = merged.path[p].missed;
+            }
+            const std::uint32_t lag = merged.path[0].lag_us > merged.path[1].lag_us ? merged.path[0].lag_us : merged.path[1].lag_us;
+            network.lag_ms = lag / 1000.0;
+        }
         const std::lock_guard<std::mutex> lock(mutex_);
+        network_ = network;
         status_ = status;
         fill_ = fill;
         playing_ = playing;
@@ -93,6 +108,14 @@ public:
             out.metrics.push_back({"rtp_loss_percent", 100.0 * static_cast<double>(lost) / static_cast<double>(received + lost)});
         }
         if (playing_) out.metrics.push_back({"buffer_fill", fill_});
+        if (network_.synchronised) out.metrics.push_back({"sync_error_us", network_.sync_error_us});
+        if (network_.two_paths) {
+            out.metrics.push_back({"path_a_up", network_.up[0] ? 1.0 : 0.0});
+            out.metrics.push_back({"path_b_up", network_.up[1] ? 1.0 : 0.0});
+            out.metrics.push_back({"path_a_missed", static_cast<double>(network_.missed[0])});
+            out.metrics.push_back({"path_b_missed", static_cast<double>(network_.missed[1])});
+            out.metrics.push_back({"path_differential_ms", network_.lag_ms});
+        }
         return true;
     }
 
@@ -109,6 +132,15 @@ public:
     }
 
 private:
+    struct NetworkState {
+        bool synchronised = false;
+        double sync_error_us = 0.0;
+        bool two_paths = false;  // a second path has brought packets
+        bool up[kPaths] = {};
+        std::uint64_t missed[kPaths] = {};
+        double lag_ms = 0.0;
+    };
+
     // What a counter grew; a counter that went back started again.
     static std::uint64_t since(std::uint64_t value, std::uint64_t& last) {
         const std::uint64_t grown = value >= last ? value - last : value;
@@ -123,6 +155,7 @@ private:
     ChainStatus status_{};
     ChainStatus sent_{};
     double fill_ = 0.0;
+    NetworkState network_{};
     bool playing_ = false;
     bool fresh_ = false;
     bool taken_ = false;

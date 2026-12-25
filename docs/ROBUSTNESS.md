@@ -53,4 +53,4 @@ In all of them the buffer never ran dry or overflowed and every delivered and re
 - Not tried on a board or on a real network. Whether the chip keeps real time with two paths is not known.
 - A packet that comes before the first one received is dropped.
 - A jump of the numbering larger than the window restarts the stream when a second packet confirms it; the first is lost.
-- Nothing publishes the path states yet; they are read from `AudioChain::protector()`.
+- The state of the two paths goes out in the readings of the node (`path_a_up`, `path_b_up`, `path_a_missed`, `path_b_missed`, `path_differential_ms` of `audio.mpx.status`, off by default with the readings), and `sync_error_us` while it plays by the common clock. The missed packets are counted as they leave the window, so they are a window behind.

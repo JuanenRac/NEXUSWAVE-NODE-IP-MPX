@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -28,6 +29,9 @@ struct AudioChainConfig {
     // Fixed time from the timestamp of a sample to its play, in ms; 0: off. It needs a PTP clock (set_clock) and a sender
     // whose RTP timestamps are that clock (mediaclk:direct=0). It replaces buffer.target_ms while the clock is locked.
     std::uint32_t link_offset_ms = 0;
+    // With a link offset: render() given the playout time steers by it, so that every receiver of the stream plays each
+    // sample at the same moment whatever its network delay and packet time. false: the audio held is steered instead.
+    bool link_align = true;
     bool process = false;            // the audio processor before the pre-emphasis; off by default
     dsp::ProcessorSettings processor{};
 };
@@ -57,6 +61,9 @@ public:
         measure_jitter_ = config.measure_jitter;
         sample_rate_ = config.buffer.sample_rate;
         link_offset_ = std::uint64_t{config.link_offset_ms} * config.buffer.sample_rate / 1000;
+        link_align_ = config.link_align;
+        sync_error_us_ = 0.0;
+        last_us_ = 0;
         clock_locked_ = false;
         transit_known_ = false;
         beyond_offset_ = 0;
@@ -88,19 +95,23 @@ public:
             arrived.payload_type == payload_type_) {
             jitter_.on_packet(arrived.timestamp, arrived.ssrc, now_us, sample_rate_);
         }
-        if (link_offset_ != 0 && clock_locked_ && now_us != 0 && RtpReceiver::parse(data, size, arrived) == RtpStatus::kOk &&
-            arrived.payload_type == payload_type_) {
-            follow_link_offset(arrived.timestamp, static_cast<std::uint64_t>(static_cast<std::int64_t>(now_us) + clock_offset_us_));
-        }
+        last_us_ = now_us > last_us_ ? now_us : last_us_;
+        const bool timed = link_offset_ != 0 && clock_locked_ && now_us != 0 &&
+                           RtpReceiver::parse(data, size, arrived) == RtpStatus::kOk && arrived.payload_type == payload_type_;
+        const auto arrival_ptp = static_cast<std::uint64_t>(static_cast<std::int64_t>(now_us) + clock_offset_us_);
         if (!protector_.enabled()) {
+            if (timed) follow_link_offset(arrived.timestamp, arrival_ptp);
             return receiver_.on_datagram(data, size);
         }
+        const std::uint64_t copies = protector_.counters().duplicates;
         const std::uint64_t refused = protector_.counters().rejected;
         buffer_.begin_batch();
         protector_.on_datagram(data, size, path, now_us, [this](const std::uint8_t* at, std::size_t bytes) {
             receiver_.on_datagram(at, bytes);
         });
         buffer_.end_batch();
+        // The later copy of a packet, from the slower path, says nothing about the delay of the audio that is played.
+        if (timed && protector_.counters().duplicates == copies) follow_link_offset(arrived.timestamp, arrival_ptp);
         return protector_.counters().rejected == refused ? RtpStatus::kOk : RtpStatus::kRefused;
     }
 
@@ -110,6 +121,7 @@ public:
         const std::lock_guard<std::mutex> lock(mutex_);
         if (clock_locked_ && !locked) {
             transit_known_ = false;
+            buffer_.release_alignment();
             buffer_.set_target(std::uint64_t{target_ms_} * sample_rate_ / 1000);
         }
         clock_locked_ = locked;
@@ -123,6 +135,7 @@ public:
     // Gives up the packets that have waited long enough. Call it regularly, also when nothing arrives.
     void poll(std::uint64_t now_us) {
         const std::lock_guard<std::mutex> lock(mutex_);
+        last_us_ = now_us > last_us_ ? now_us : last_us_;
         if (converted_ && protector_.enabled()) {
             buffer_.begin_batch();
             protector_.poll(now_us, [this](const std::uint8_t* at, std::size_t bytes) { receiver_.on_datagram(at, bytes); });
@@ -132,7 +145,19 @@ public:
 
     // Writes count composite samples at the rate of the generator. Audio that has not arrived is silence, so the pilot and the
     // RDS stay on air. False, writing nothing, before a successful configure().
-    bool render(float* composite, std::size_t count) { return converted_ && generator_.render(*converted_, composite, count); }
+    // play_us: the time of this computer at which the first sample written leaves the output; 0: not known.
+    bool render(float* composite, std::size_t count, std::uint64_t play_us = 0) {
+        if (!converted_) return false;
+        if (play_us != 0) align_playout(play_us, count);
+        return generator_.render(*converted_, composite, count);
+    }
+
+    // How far the audio is from its playout time, in microseconds (positive: late), as last seen by render(). Meaningful
+    // while synchronised().
+    double sync_error_us() const { return sync_error_us_; }
+    bool synchronised() const { return clock_locked_ && buffer_.aligned(); }
+    // Two paths: whether each brought a packet within path_timeout_ms of the last time given to the chain.
+    bool path_up(std::size_t path) const { return protector_.path_alive(path, last_us_); }
 
     // Measures the audio as it leaves the stream buffer, before any processing. Null: none. Set it while neither thread runs;
     // the meter is written by the thread that calls render().
@@ -158,6 +183,24 @@ public:
     const StreamBuffer& buffer() const { return buffer_; }
 
 private:
+    void align_playout(std::uint64_t play_us, std::size_t count) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        if (!link_align_ || link_offset_ == 0 || !clock_locked_ || !transit_known_ || !buffer_.playing()) return;
+        const auto ptp = static_cast<std::uint64_t>(static_cast<std::int64_t>(play_us) + clock_offset_us_);
+        const std::uint64_t part = ptp % 1000000 * sample_rate_;
+        const auto clock = static_cast<std::uint32_t>(ptp / 1000000 * sample_rate_ + part / 1000000);
+        const double position = buffer_.position();
+        const double whole = std::floor(position);
+        const std::uint32_t next = input_.anchor() + static_cast<std::uint32_t>(static_cast<std::uint64_t>(whole));
+        // The frame read now leaves the rate converter a little later.
+        const double delay = converted_->delay() * sample_rate_ / generator_.config().sample_rate;
+        const double late = static_cast<double>(static_cast<std::int32_t>(clock - next - static_cast<std::uint32_t>(link_offset_))) +
+                            static_cast<double>(part % 1000000) / 1000000.0 - (position - whole) + delay;
+        if (late > sample_rate_ || late < -static_cast<double>(sample_rate_)) return;  // timestamps that are not the clock
+        sync_error_us_ = late * 1.0e6 / sample_rate_;
+        if (!buffer_.align(late, static_cast<double>(count) / generator_.config().sample_rate)) ++beyond_offset_;
+    }
+
     void follow_link_offset(std::uint32_t timestamp, std::uint64_t ptp_us) {
         const auto clock = static_cast<std::uint32_t>(ptp_us / 1000000 * sample_rate_ +
                                                       ptp_us % 1000000 * sample_rate_ / 1000000);
@@ -216,6 +259,9 @@ private:
     bool transit_known_ = false;
     double transit_ = 0.0;
     std::uint64_t beyond_offset_ = 0;
+    bool link_align_ = true;
+    double sync_error_us_ = 0.0;
+    std::uint64_t last_us_ = 0;  // the latest time given to the chain
     std::uint32_t sample_rate_ = 48000;
     dsp::MpxGenerator generator_;
     std::unique_ptr<Locked> source_;

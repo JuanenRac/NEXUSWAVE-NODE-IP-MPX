@@ -71,6 +71,7 @@ inline bool parse_audio_input_config(const std::string& text, UdpInputConfig& ud
                      : key == "rtcp"              ? &options.rtcp
                      : key == "ptp"               ? &options.ptp
                      : key == "sap"               ? &options.sap
+                     : key == "link_align"        ? &result.link_align
                                                   : nullptr;
         if (flag != nullptr) {
             if (value != "on" && value != "off") {
