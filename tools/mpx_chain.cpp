@@ -703,7 +703,8 @@ int main(int argc, char** argv) {
             if (!session.poll(chain, now)) {
                 return fail("the ports of the announced session could not be opened");
             }
-            chain.render(composite.data(), composite.size());
+            // A file is written as fast as it goes: it has no playout time. The latency of a device is not subtracted.
+            chain.render(composite.data(), composite.size(), to_file ? 0 : now);
 #endif
         } else {
             generator->render(*converted, composite.data(), composite.size());
@@ -759,7 +760,7 @@ int main(int argc, char** argv) {
             unsigned long long reordered = 0;
             unsigned long long duplicates = 0;
             double jitter_us = 0.0;
-            char clock_text[96] = "ptp=off";
+            char clock_text[128] = "ptp=off";
             unsigned long long underruns = 0;
             unsigned long long dropped = 0;
 #ifndef _WIN32
@@ -773,6 +774,10 @@ int main(int argc, char** argv) {
                     std::snprintf(clock_text, sizeof clock_text, "ptp=%s ptp_delay_us=%lld link_transit_us=%.0f late=%llu",
                                   clock.locked ? "locked" : "searching", static_cast<long long>(clock.delay_us),
                                   chain.link_transit_us(), static_cast<unsigned long long>(chain.beyond_link_offset()));
+                    if (chain.synchronised()) {
+                        const std::size_t used = std::strlen(clock_text);
+                        std::snprintf(clock_text + used, sizeof clock_text - used, " sync_us=%.0f", chain.sync_error_us());
+                    }
                 }
                 dropped = chain.buffer().counters().dropped;
                 packets = chain.stream_counters().packets;

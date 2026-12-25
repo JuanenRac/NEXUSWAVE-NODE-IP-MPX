@@ -32,6 +32,9 @@ struct ProtectionConfig {
 struct PathCounters {
     std::uint64_t received = 0;  // media packets that came by this path
     std::uint64_t first = 0;     // of those, the ones that came by this path before the other
+    std::uint64_t missed = 0;    // packets of the stream that this path never brought (counted as they leave the window)
+    std::uint32_t lag_us = 0;    // how long after the other path the last copy came by this one (the path differential)
+    std::uint32_t worst_lag_us = 0;
 };
 
 struct ProtectionCounters {
@@ -149,6 +152,17 @@ public:
         }
         probe_ = -1;
         Slot& slot = slot_of(at);
+        const auto bit = static_cast<std::uint8_t>(1U << path);
+        if (slot.number == at) {
+            if (slot.present && slot.paths != 0 && (slot.paths & bit) == 0 && now_us >= slot.arrived_us) {
+                const std::uint64_t lag = now_us - slot.arrived_us;
+                counters_.path[path].lag_us = static_cast<std::uint32_t>(lag > 60000000 ? 60000000 : lag);
+                if (counters_.path[path].lag_us > counters_.path[path].worst_lag_us) {
+                    counters_.path[path].worst_lag_us = counters_.path[path].lag_us;
+                }
+            }
+            slot.paths |= bit;
+        }
         if (slot.number == at && slot.present) {
             ++counters_.duplicates;
             return;
@@ -163,6 +177,8 @@ public:
         ++counters_.path[path].first;
         advance(at, now_us, sink);
         store(at, packet.timestamp, packet.payload, packet.payload_bytes);
+        slot_of(at).paths = bit;
+        slot_of(at).arrived_us = now_us;
         repair();
         release(now_us, sink);
     }
@@ -181,6 +197,8 @@ private:
         bool present = false;
         std::uint64_t missing_since = 0;
         std::uint32_t timestamp = 0;
+        std::uint64_t arrived_us = 0;  // of the first copy
+        std::uint8_t paths = 0;        // bit n: a copy came by path n
         std::vector<std::uint8_t> datagram;  // header of 12 bytes and payload
     };
 
@@ -232,6 +250,12 @@ private:
                 continue;
             }
             Slot& slot = slot_of(n);
+            if (slot.number >= 0) {  // what leaves the window: which path did not bring it
+                for (std::size_t p = 0; p < kPaths; ++p) {
+                    if ((slot.paths & (1U << p)) == 0) ++counters_.path[p].missed;
+                }
+            }
+            slot.paths = 0;
             slot.number = n;
             slot.present = false;
             slot.missing_since = now_us;

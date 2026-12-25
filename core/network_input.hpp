@@ -73,12 +73,17 @@ public:
             frames += behind;
             count -= static_cast<std::size_t>(behind);
         }
+        // The position of the first frame pushed, less its place in the buffer: it stays the same while gaps are filled.
+        anchor_ = end - static_cast<std::uint32_t>(count) - static_cast<std::uint32_t>(buffer_.pushed());
         buffer_.push(frames, count);
         expected_ = end;
         ++counters_.packets;
     }
 
     const NetworkInputCounters& counters() const { return counters_; }
+
+    // The stream position of the frame at buffer position p is anchor() + p. Meaningful once a packet has come.
+    std::uint32_t anchor() const { return anchor_; }
 
 private:
     void fill_silence(std::uint32_t count) {
@@ -95,6 +100,7 @@ private:
     std::uint64_t max_gap_ = 0;
     bool started_ = false;
     std::uint32_t expected_ = 0;
+    std::uint32_t anchor_ = 0;
     NetworkInputCounters counters_{};
 };
 
