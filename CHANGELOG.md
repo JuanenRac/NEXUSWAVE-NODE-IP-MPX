@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Traffic messages (TMC) and emergency warnings (EWS): the locked copy of NEXUSWAVE-AUDIO-DSP is refreshed, so the RDS settings sent to the node or the chain take their keys; both off as delivered, and a restart never brings a warning back. Tried on a PC only, with no receiver.
+
 - Common base copied from NEXUSWAVE-FIRMWARE: the settings of the web panel are grouped by area (the audio on the network among them) with names in eight languages, and everything that is on or off is chosen from a list. Tried on a PC, not on a board.
 - Common base updated to the one of the other nodes: the web panel also switches the simulation and shows lists of names as they are sent.
 

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>. GPL-3.0-or-later.
 //
 // Audio in and audio out, both stereo, full scale -1 to 1. It comes before pre-emphasis and the composite generator, which keep
-// their own limits. The limiter looks at sample values, not at the peaks between samples. Tried only in simulation.
+// their own limits. The limiter looks at sample values unless true_peak is on. Tried only in simulation.
 
 #pragma once
 
@@ -17,6 +17,7 @@
 #include "crossover.hpp"
 #include "dynamics.hpp"
 #include "gain_window.hpp"
+#include "true_peak.hpp"
 
 namespace nexuswave::dsp {
 
@@ -34,6 +35,7 @@ struct ProcessorSettings {
     float ceiling_db = -1.0F;     // highest sample value that leaves the limiter, dB relative to full scale
     float limiter_attack_ms = 1.5F;
     float limiter_release_ms = 100.0F;
+    bool true_peak = false;       // the limiter looks between the samples too (16 samples more of delay)
 };
 
 // Every setting with its name and its range: validation and profile files are both made from this list.
@@ -67,6 +69,7 @@ void visit_settings(Settings& s, Visitor&& visit) {
     visit("ceiling_db", s.ceiling_db, -12.0F, 0.0F);
     visit("limiter_attack_ms", s.limiter_attack_ms, 0.2F, 5.0F);
     visit("limiter_release_ms", s.limiter_release_ms, 10.0F, 1000.0F);
+    visit("true_peak", s.true_peak);
 }
 
 namespace detail {
@@ -150,7 +153,12 @@ public:
         }
         const std::size_t look = static_cast<std::size_t>(static_cast<double>(settings.limiter_attack_ms) * 1.0e-3 * rate + 0.5);
         limiter_.configure(look, one_pole_step(settings.limiter_release_ms, rate));
-        delay_.assign(settings.limiter_enabled ? limiter_.look() : 0, StereoFrame{});
+        const bool between = settings.limiter_enabled && settings.true_peak;
+        delay_.assign(settings.limiter_enabled ? limiter_.look() + (between ? TruePeakDetector::kDelay : 0) : 0, StereoFrame{});
+        for (TruePeakDetector& detector : detector_) {
+            detector.reset();
+        }
+        last_peak_ = 0.0F;
         position_ = 0;
         take_meters();
         return true;
@@ -193,7 +201,16 @@ public:
             const float a = std::fabs(out.left);
             const float b = std::fabs(out.right);
             const float loudest = a > b ? a : b;
-            const double gain = limiter_.process(loudest > ceiling_ ? ceiling_ / loudest : 1.0F);
+            float peak = loudest;
+            if (settings_.true_peak) {
+                // The detectors answer for a sample kDelay frames old: the interval after it and the one before it.
+                const float left_peak = detector_[0].process(out.left);
+                const float right_peak = detector_[1].process(out.right);
+                const float after = left_peak > right_peak ? left_peak : right_peak;
+                peak = after > last_peak_ ? after : last_peak_;
+                last_peak_ = after;
+            }
+            const double gain = limiter_.process(peak > ceiling_ ? ceiling_ / peak : 1.0F);
             const StereoFrame delayed = delay_[position_];
             delay_[position_] = out;
             position_ = position_ + 1 == delay_.size() ? 0 : position_ + 1;
@@ -286,6 +303,8 @@ private:
     Compressor compressor_[kBands];
     LookaheadGain limiter_;
     std::vector<StereoFrame> delay_;
+    TruePeakDetector detector_[2];
+    float last_peak_ = 0.0F;
     std::size_t position_ = 0;
     std::uint64_t frames_ = 0;
     double input_peak_ = 0.0;
