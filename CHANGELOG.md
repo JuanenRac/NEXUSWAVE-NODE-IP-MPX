@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [Unreleased]
+
+- Web panel of the node: every password field has a button that shows what is typed and hides it again.
 
 - Common base copied from NEXUSWAVE-FIRMWARE: the node has the settings `power_fallback` and `power_fallback_delay_s` (used by a node that controls a transmitter) and the web panel has their texts in eight languages. Host tests only.
 - The locked copy of NEXUSWAVE-AUDIO-DSP is refreshed: the audio low-pass filter and the composite clipper use less processor time with the same output, bit for bit (checked on a PC).

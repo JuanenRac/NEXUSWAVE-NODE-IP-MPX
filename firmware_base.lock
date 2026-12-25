@@ -31,10 +31,10 @@
     "core/base/json.hpp": "4ca0cc6f57468540988a226a3a781b2503b44190cf44b9434917efa4c9ebdbe3",
     "core/base/mqtt_link.hpp": "7379dabd675f5ef91771c77f6bc7aee9ee1bdb086a4e07d4b24ed7b10ea031dd",
     "components/nexuswave_platform/panel.cpp": "c9f3f8257a74ab0545ac69faf74d24c862a6685a0d795a6249e5747f587efb6b",
-    "components/nexuswave_platform/panel.css": "984e266e6876dac109b3880dc198c1434d34dde987138ee4c9a14de712dcfc48",
+    "components/nexuswave_platform/panel.css": "a6db2ce6d6abec54b1d8d333fa17076633d9b8728698b401579deb6d49cf0f8c",
     "components/nexuswave_platform/panel.hpp": "1f5d1b31cecb5c441b451edcfcad7d03307a7997806f22dc376a889972ce6a34",
     "components/nexuswave_platform/panel.html": "39fa4453d1ca94acf7d2c24afb8251de224488dab9303ee90955c4fa193abbd4",
-    "components/nexuswave_platform/panel.js": "3581c44abeb303ef84cc7b85d5e5ac88dcc16fbde595c9b2d773982cbc352311",
+    "components/nexuswave_platform/panel.js": "8ae92459208210fc4c30f7be3adde484c161aa9b2cf05ca9189f722068f56226",
     "components/nexuswave_platform/pins_p4_eth.json": "69dc3599c59f512e512b0c0355e0b01699cfe44b3009a6dcc285130da852e527",
     "core/base/web_panel.hpp": "159c6da4209fbbf7658e459d18453d03c419816d19cbcf5e8d8fbeed0c92cda9",
     "core/base/password.hpp": "282302dfff49cd719bced93624452462e918593b3cf68148baf79f40eb90ff8c"
