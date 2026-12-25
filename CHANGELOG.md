@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The locked copy of NEXUSWAVE-AUDIO-DSP is refreshed: an emergency alarm or test ends by itself after `ews_max_min` minutes of RDS on air (30 as delivered, 0 sets no limit). Tried on a PC only.
+
 - Traffic messages (TMC) and emergency warnings (EWS): the locked copy of NEXUSWAVE-AUDIO-DSP is refreshed, so the RDS settings sent to the node or the chain take their keys; both off as delivered, and a restart never brings a warning back. Tried on a PC only, with no receiver.
 
 - Common base copied from NEXUSWAVE-FIRMWARE: the settings of the web panel are grouped by area (the audio on the network among them) with names in eight languages, and everything that is on or off is chosen from a list. Tried on a PC, not on a board.

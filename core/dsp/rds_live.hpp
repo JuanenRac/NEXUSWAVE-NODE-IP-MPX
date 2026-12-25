@@ -85,6 +85,7 @@ public:
         remote_ = RdsRemote{};
         item_ = RdsNowPlaying{};
         configured_ = true;
+        scheduler_.rearm_warning();
         scheduler_.set_muted(false);
         slot_ = slot_now(base_.clock_offset);
         refresh();

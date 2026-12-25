@@ -602,6 +602,7 @@ inline bool read_tmc_message(const std::string& text, RdsTmcMessage& message) {
 
 inline bool apply_ews_key(RdsEws& ews, const std::string& key, const std::string& value) {
     if (key == "ews") return read_flag(value, ews.on);
+    if (key == "ews_max_min") return read_number(value, -99999, 99999, ews.max_min);
     if (key == "ews_id") {
         // Three hexadecimal digits, or nothing.
         std::uint16_t read = 0;

@@ -134,6 +134,10 @@ public:
             tmc_at_ = 0;
         }
         config_ = config;
+        asked_pty_ = config.pty;
+        // A warning whose time ran out stays off while the same one is only repeated by the layers over the settings.
+        if (config_.ews.alarm != expired_) expired_ = RdsAlarm::kOff;
+        if (expired_ != RdsAlarm::kOff) config_.ews.alarm = RdsAlarm::kOff;
         // Free groups that wait and that the new settings keep for themselves are dropped.
         for (auto it = waiting_.begin(); it != waiting_.end();) {
             it = rds_free_type_allowed(config_, it->type, it->version_b) ? it + 1 : waiting_.erase(it);
@@ -141,7 +145,10 @@ public:
         // A warning is said by the programme type of every group, over whatever the settings or the inputs ask for.
         if (config_.ews.warning()) {
             config_.pty = config_.ews.alarm == RdsAlarm::kAlarm ? kRdsPtyAlarm : kRdsPtyAlarmTest;
-            if (!was_warning || was != config_.ews.alarm) since_ews_ = kRdsEwsEvery;  // at once
+            if (!was_warning || was != config_.ews.alarm) {
+                since_ews_ = kRdsEwsEvery;  // at once
+                warned_ = 0;
+            }
         }
         if (config_.ews.on && config_.ews.id >= 0) codes_.emplace_back(7U, static_cast<unsigned>(config_.ews.id));
         // Without clock time the minute is not followed: an old one would look like a minute that just began.
@@ -159,6 +166,13 @@ public:
         configured_ = true;
         return errors;
     }
+
+    // To be called before new settings of the station: a warning they ask for starts again, with its whole time, even
+    // when the same one had run out. One that is on keeps the time it has used.
+    void rearm_warning() { expired_ = RdsAlarm::kOff; }
+
+    // True when the alarm or the test asked for has been switched off because its time ran out.
+    bool warning_expired() const { return expired_ != RdsAlarm::kOff; }
 
     // True while there are groups to send: valid settings have been accepted and the output is not switched off.
     bool configured() const { return configured_ && !muted_; }
@@ -195,6 +209,16 @@ public:
     // The next group. utc_seconds is the time now, in seconds since 1970-01-01 UTC, or nothing when it is not known.
     std::optional<RdsGroup> next(std::optional<std::uint64_t> utc_seconds = std::nullopt) {
         if (!configured()) return std::nullopt;
+        if (config_.ews.warning()) {
+            const std::uint64_t limit = rds_ews_groups(config_.ews);
+            if (limit != 0 && warned_ >= limit) {
+                expired_ = config_.ews.alarm;
+                config_.ews.alarm = RdsAlarm::kOff;
+                config_.pty = asked_pty_;
+            } else {
+                ++warned_;
+            }
+        }
         const RdsGroup group = pick(utc_seconds);
         ++since_tmc_;  // left at zero after a turn of TMC
         since_ews_ = (group.info[1] >> 11) == 2U * 9U ? 0 : since_ews_ + 1;  // 2 * type + version
@@ -462,6 +486,9 @@ private:
     int since_tmc_ = 0;
     std::size_t ews_at_ = 0;
     int since_ews_ = kRdsEwsEvery;
+    std::uint64_t warned_ = 0;  // groups sent since the alarm or the test began
+    RdsAlarm expired_ = RdsAlarm::kOff;
+    std::uint8_t asked_pty_ = 0;  // the programme type of the settings, under that of a warning
 };
 
 }  // namespace nexuswave::dsp
