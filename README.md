@@ -25,13 +25,13 @@ GPL-3.0-or-later - see LICENSE
 
 <p align="center">
   <img src="https://img.shields.io/badge/License-GPL--3.0--or--later-0284c7.svg" alt="License">
-  <img src="https://img.shields.io/badge/Version-0.0.5-1d4ed8.svg" alt="Version">
+  <img src="https://img.shields.io/badge/Version-0.0.6-1d4ed8.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-scaffolding-94a3b8.svg" alt="Maturity">
 </p>
 
 ---
 
-**Where it stands:** version 0.0.5. So far there are the first pieces of the audio chain, tried only with automated tests and in simulation; the rest of the features below are planned. Nothing has been tried on real hardware.
+**Where it stands:** version 0.0.6. So far there are the first pieces of the audio chain, tried only with automated tests and in simulation; the rest of the features below are planned. Nothing has been tried on real hardware.
 
 | | |
 |---|---|
@@ -41,7 +41,7 @@ GPL-3.0-or-later - see LICENSE
 
 NEXUSWAVE is a modular platform of nodes, subsystems and tools to generate, process, distribute, monitor and control analog FM broadcast. It works with MPX baseband; it does not generate or amplify RF.
 
-The first node of the ecosystem: it receives audio over IP, processes it and delivers stereo MPX with RDS on an analog output. It does not generate or amplify RF. The hardware is not decided and the firmware has never run on a board. Today it has, tried only in simulation on a PC: the decoder of RTP audio packets (L16 and L24), the audio input from the network with a buffer that follows the clock drift, a locked copy of the AUDIO-DSP library, and the publisher of the audio chain status over MQTT, with the real state of the peak limiter and the measured level. The node and the chain on a computer take the RDS settings sent from NEXUSWAVE-STUDIO (the order rds.apply) and put them in use in the modulator; tried with host tests and doubles, not on a board. The whole chain can also run on a computer, simulated by default, with no transmitter. It can merge two network paths that carry the same stream, put late packets back in order and rebuild lost ones from parity (off by default), and it refuses unsafe network settings; tried only in a seeded simulation. For the Waveshare ESP32-P4-ETH board its firmware also has the network, the settings on the serial port and signed updates (from a package or from GitHub, both off by default); it has not run on the board. Toward AES67 the input also reads SDP descriptions and multicast, follows PTPv2 in software and adds a link offset, RTCP reports and announced descriptions (SAP), each with its switch, empty as delivered. Software timestamps, not the accuracy of hardware PTP; tried with host tests and on the loopback, not on a board or with AES67 equipment.
+The first node of the ecosystem: it receives audio over IP, processes it and delivers stereo MPX with RDS on an analog output. It does not generate or amplify RF. The hardware is not decided and the firmware has never run on a board. Today it has, tried only in simulation on a PC: the decoder of RTP audio packets (L16 and L24), the audio input from the network with a buffer that follows the clock drift, a locked copy of the AUDIO-DSP library, and the publisher of the audio chain status over MQTT, with the real state of the peak limiter and the measured level. The node and the chain on a computer take the RDS settings sent from NEXUSWAVE-STUDIO (the order rds.apply) and put them in use in the modulator; tried with host tests and doubles, not on a board. The whole chain can also run on a computer, simulated by default, with no transmitter. It can merge two network paths that carry the same stream, put late packets back in order and rebuild lost ones from parity (off by default), and it refuses unsafe network settings; tried only in a seeded simulation. For the Waveshare ESP32-P4-ETH board its firmware also has the network, the settings on the serial port and signed updates (from a package or from GitHub, both off by default); it has not run on the board. Toward AES67 the input also reads SDP descriptions and multicast, follows PTPv2 in software and adds a link offset, RTCP reports and announced descriptions (SAP), each with its switch, empty as delivered. Software timestamps, not the accuracy of hardware PTP; tried with host tests and on the loopback, not on a board or with AES67 equipment. The node's web panel groups the settings by area (node and network, panel and updates and, where the node has them, network audio and transmitter power), with names in eight languages and a list for everything that is on or off; tried on a PC, not on a board. Its RDS settings also take traffic messages (TMC) and emergency warnings (EWS), both off as delivered; the web panel switches them and starts or ends a warning only after a confirmation, and a restart never brings a warning back. Tried on a PC only, with no receiver.
 
 ## Screenshots
 
