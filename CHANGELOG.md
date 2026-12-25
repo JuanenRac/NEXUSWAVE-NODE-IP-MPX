@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.0.5] - AES67 and a new broker port for the FM chain
+
 - `deploy/install_chain.py --link-studio`: its broker now listens on 127.0.0.1:18885 (18883 is used by other software that may share the computer), and nothing is changed when the port is taken. A link made by an earlier version is moved to the new port.
 - README (eight languages): the sections on what the repository does today and the number of automated tests are up to date.
 - CI: a push starts the workflows only on `main`, so a pull request is no longer checked twice.
