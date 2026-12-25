@@ -19,6 +19,10 @@ button:hover { background: var(--deep); }
 input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--deep); outline-offset: 2px; }
 input[readonly] { background: var(--mist); color: var(--soft); }
 label { display: block; margin: 0.5rem 0; }
+.secret { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.4rem; }
+.secret label { margin: 0.5rem 0 0; }
+button.eye { background: #ffffff; color: var(--deep); border-color: var(--silver); margin: 0; }
+button.eye:hover { background: var(--mist); }
 #message { min-height: 1.4rem; max-width: 66rem; margin: 0.5rem auto; padding: 0 1rem; color: var(--alarm); }
 .note { color: var(--soft); font-size: 0.9rem; }
 .simulated { margin: 0 0 0.8rem; padding: 0.45rem 0.7rem; border: 2px dashed var(--warn); border-radius: 8px; background: #fff6e0; color: #6b4400; font-weight: 600; }
