@@ -37,7 +37,7 @@ public:
         for (std::size_t n = 0; n <= order; ++n) {
             taps_[n] = static_cast<float>(ideal[n] / total);
         }
-        history_.assign(order + 1, 0.0F);
+        history_.assign(2 * (order + 1), 0.0F);
         next_ = 0;
     }
 
@@ -45,13 +45,14 @@ public:
     std::size_t delay() const { return taps_.empty() ? 0 : (taps_.size() - 1) / 2; }
 
     float process(float input) {
+        const std::size_t size = taps_.size();
         history_[next_] = input;
-        next_ = (next_ + 1) % history_.size();
+        history_[next_ + size] = input;
+        next_ = next_ + 1 == size ? 0 : next_ + 1;
+        const float* oldest = history_.data() + next_;  // the last size samples in one piece
         double sum = 0.0;
-        std::size_t at = next_;
-        for (const float tap : taps_) {
-            sum += static_cast<double>(tap) * static_cast<double>(history_[at]);
-            at = at + 1 == history_.size() ? 0 : at + 1;
+        for (std::size_t j = 0; j < size; ++j) {
+            sum += static_cast<double>(taps_[j]) * static_cast<double>(oldest[j]);
         }
         return static_cast<float>(sum);
     }

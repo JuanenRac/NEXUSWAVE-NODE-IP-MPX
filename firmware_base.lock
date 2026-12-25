@@ -7,7 +7,7 @@
     "core/base/topic.hpp": "abdb75a626aef7bdc87ee277b50cb1b03de6fac9040ca95eaa4f9c068b5acfab",
     "core/base/sha256.hpp": "175e9f596c3d18c8ab4625e93795a22f7e6d5fb42feb6ab48279399c0c3d7cf7",
     "core/base/ed25519_verify.hpp": "f605fb408f433ca9da21f9fb2a575ea48b66c280fa5b3a4b113799c54b4c0098",
-    "core/base/node_config.hpp": "b47a99bdc6171b05c352afe0d4c2d5cee5022ca9b0b521e958d40a6d4b1da1b6",
+    "core/base/node_config.hpp": "e2b9db4898eeb5e54c330b32f1978a9f08455f69e49994f6899ef608e51ad46f",
     "core/base/identity.hpp": "10cb8aea41603cefee6f5780828ec4910b0ca48bbc26d542776c67b2a400a519",
     "core/base/update_key.hpp": "e6a507e5747d0a73af45bba870317922ae57735980f1505c7a06b34bdc484ee2",
     "core/base/updater.hpp": "13903ce01abd91bcfca11ee8cd3803e31fe258d20d9e3770404f0fd6a17936ec",
@@ -34,7 +34,7 @@
     "components/nexuswave_platform/panel.css": "984e266e6876dac109b3880dc198c1434d34dde987138ee4c9a14de712dcfc48",
     "components/nexuswave_platform/panel.hpp": "1f5d1b31cecb5c441b451edcfcad7d03307a7997806f22dc376a889972ce6a34",
     "components/nexuswave_platform/panel.html": "39fa4453d1ca94acf7d2c24afb8251de224488dab9303ee90955c4fa193abbd4",
-    "components/nexuswave_platform/panel.js": "52969aeb10f3da3e88e631fa5b02fff72c312b6b75b1135a01ac0c25a64185b5",
+    "components/nexuswave_platform/panel.js": "3581c44abeb303ef84cc7b85d5e5ac88dcc16fbde595c9b2d773982cbc352311",
     "components/nexuswave_platform/pins_p4_eth.json": "69dc3599c59f512e512b0c0355e0b01699cfe44b3009a6dcc285130da852e527",
     "core/base/web_panel.hpp": "159c6da4209fbbf7658e459d18453d03c419816d19cbcf5e8d8fbeed0c92cda9",
     "core/base/password.hpp": "282302dfff49cd719bced93624452462e918593b3cf68148baf79f40eb90ff8c"

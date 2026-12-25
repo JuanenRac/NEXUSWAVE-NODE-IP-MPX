@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Common base copied from NEXUSWAVE-FIRMWARE: the node has the settings `power_fallback` and `power_fallback_delay_s` (used by a node that controls a transmitter) and the web panel has their texts in eight languages. Host tests only.
+- The locked copy of NEXUSWAVE-AUDIO-DSP is refreshed: the audio low-pass filter and the composite clipper use less processor time with the same output, bit for bit (checked on a PC).
+
 ## [0.0.6] - Network audio switches, traffic messages and emergency warnings
 
 - The locked copy of NEXUSWAVE-AUDIO-DSP is refreshed: an emergency alarm or test ends by itself after `ews_max_min` minutes of RDS on air (30 as delivered, 0 sets no limit). Tried on a PC only.

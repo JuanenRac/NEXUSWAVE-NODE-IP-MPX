@@ -138,6 +138,10 @@ struct Settings {
     std::string power_schedule = "0";  // "1": the node follows its own power timetable, within max_power_w
     std::string power_slots;           // "HH:MM=watts,..." (parse_power_slots)
     std::string power_utc_offset_min = "0";  // local time of the timetable; summer time is not applied by itself
+    // When the node takes the server as gone, and its own timetable may act: "link", the link with the broker is lost;
+    // "silent", no order of the server has arrived either way. In both, only after the delay.
+    std::string power_fallback = "link";
+    std::string power_fallback_delay_s = "300";  // 60 to 86400
     // Network audio, for a node that receives it. Empty: as the image was built; a switch is "0" off or "1" on.
     std::string audio_multicast, audio_group, audio_group_b, audio_redundancy, audio_rtcp, audio_ptp, audio_ptp_domain;
     std::string audio_link_offset_ms, audio_sap, audio_sap_session, audio_jitter_stats;
@@ -175,6 +179,15 @@ struct Settings {
             int minutes = 0;
             if (!parse_utc_offset(value, minutes)) return false;
             power_utc_offset_min = value;
+        } else if (key == "power_fallback") {
+            if (value != "link" && value != "silent") return false;
+            power_fallback = value;
+        } else if (key == "power_fallback_delay_s") {
+            if (value.empty() || value.size() > 5 || value.find_first_not_of("0123456789") != std::string::npos ||
+                std::stoul(value) < 60 || std::stoul(value) > 86400) {
+                return false;
+            }
+            power_fallback_delay_s = value;
         } else if (key == "ntp_server") {
             if (value.size() > 64 || !only_of(value, ".-")) return false;
             ntp_server = value;
@@ -223,6 +236,7 @@ struct Settings {
                 {"panel_sim", panel_sim}, {"power_control", power_control}, {"max_power_w", max_power_w},
                 {"power_schedule", power_schedule}, {"power_slots", power_slots},
                 {"power_utc_offset_min", power_utc_offset_min},
+                {"power_fallback", power_fallback}, {"power_fallback_delay_s", power_fallback_delay_s},
                 {"audio_multicast", audio_multicast}, {"audio_group", audio_group}, {"audio_group_b", audio_group_b},
                 {"audio_redundancy", audio_redundancy}, {"audio_rtcp", audio_rtcp}, {"audio_ptp", audio_ptp},
                 {"audio_ptp_domain", audio_ptp_domain}, {"audio_link_offset_ms", audio_link_offset_ms},
