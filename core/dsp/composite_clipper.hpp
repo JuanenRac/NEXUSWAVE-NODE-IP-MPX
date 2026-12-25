@@ -33,7 +33,7 @@ public:
         drive_ = static_cast<float>(std::pow(10.0, static_cast<double>(config.drive_db) / 20.0));
         design(sample_rate);
         for (Stage& stage : stages_) {
-            stage.removed.assign(taps_.size(), 0.0F);
+            stage.removed.assign(2 * taps_.size(), 0.0F);
             stage.audio.assign(taps_.size(), 0.0F);
             stage.side.assign(taps_.size(), 0.0F);
             stage.next = 0;
@@ -72,15 +72,15 @@ private:
         const std::size_t middle = (size - 1) / 2;
         const float held = audio > ceiling_ ? ceiling_ : audio < -ceiling_ ? -ceiling_ : audio;
         stage.removed[stage.next] = held - audio;
+        stage.removed[stage.next + size] = held - audio;
         stage.audio[stage.next] = audio;
         stage.side[stage.next] = side;
         const std::size_t old = (stage.next + size - middle) % size;
         stage.next = stage.next + 1 == size ? 0 : stage.next + 1;
+        const float* oldest = stage.removed.data() + stage.next;  // the last size values in one piece
         double sum = 0.0;
-        std::size_t at = stage.next;
-        for (const float tap : taps_) {
-            sum += static_cast<double>(tap) * static_cast<double>(stage.removed[at]);
-            at = at + 1 == size ? 0 : at + 1;
+        for (std::size_t j = 0; j < size; ++j) {
+            sum += static_cast<double>(taps_[j]) * static_cast<double>(oldest[j]);
         }
         side_delayed = stage.side[old];
         return stage.audio[old] + static_cast<float>(sum);

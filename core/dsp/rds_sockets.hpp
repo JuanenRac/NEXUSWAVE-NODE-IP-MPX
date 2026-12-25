@@ -117,6 +117,10 @@ private:
         if (!bind_address_.empty() && inet_pton(AF_INET, bind_address_.c_str(), &address.sin_addr) != 1) return;
         const int fd = socket(AF_INET, SOCK_STREAM, 0);
         if (fd < 0) return;
+        if (fd >= FD_SETSIZE) {  // select() cannot watch it: FD_SET would write past the end of the set
+            ::close(fd);
+            return;
+        }
         const int yes = 1;
         setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
         if (bind(fd, reinterpret_cast<const sockaddr*>(&address), sizeof address) != 0 || listen(fd, 1) != 0) {
@@ -134,6 +138,10 @@ private:
         socklen_t length = sizeof peer;
         int fd = accept(input.listener, reinterpret_cast<sockaddr*>(&peer), &length);
         if (fd < 0) return;
+        if (fd >= FD_SETSIZE) {
+            ::close(fd);
+            return;
+        }
         if (!rds_local_address(ntohl(peer.sin_addr.s_addr))) {
             ::close(fd);
             return;
