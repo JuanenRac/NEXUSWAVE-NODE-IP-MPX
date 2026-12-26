@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Shared project tool: `ctest` runs with `--no-tests=error`, so a test build that registers no test fails instead of passing.
+- The changelog is no longer merged with `merge=union`, which left entries repeated or in the wrong section.
+
 ## [0.0.7] - Audio chain readings, alarms, simulation and aligned playout
 
 - Common base copied from NEXUSWAVE-FIRMWARE: with `update_github` on, a button of the web panel looks for a newer release on GitHub at once and says how it went, in eight languages; no update and no roll back starts while the node says that a restart would cut something. Host tests only.
