@@ -145,6 +145,7 @@ struct Settings {
     // Network audio, for a node that receives it. Empty: as the image was built; a switch is "0" off or "1" on.
     std::string audio_multicast, audio_group, audio_group_b, audio_redundancy, audio_rtcp, audio_ptp, audio_ptp_domain;
     std::string audio_link_offset_ms, audio_sap, audio_sap_session, audio_jitter_stats;
+    std::string audio_link_align;  // with a link offset: steer by the playout time, so that receivers are in step
 
     bool direct_updates() const { return update_direct == "1"; }
     bool github_updates() const { return update_github == "1"; }
@@ -200,13 +201,14 @@ struct Settings {
             if (key == "ip_netmask" && !value.empty() && !is_netmask(number)) return false;
             (key == "ip_address" ? ip_address : key == "ip_netmask" ? ip_netmask : key == "ip_gateway" ? ip_gateway : ip_dns) = value;
         } else if (key == "audio_multicast" || key == "audio_redundancy" || key == "audio_rtcp" || key == "audio_ptp" ||
-                   key == "audio_sap" || key == "audio_jitter_stats") {
+                   key == "audio_sap" || key == "audio_jitter_stats" || key == "audio_link_align") {
             if (!value.empty() && value != "0" && value != "1") return false;
             (key == "audio_multicast"    ? audio_multicast
              : key == "audio_redundancy" ? audio_redundancy
              : key == "audio_rtcp"       ? audio_rtcp
              : key == "audio_ptp"        ? audio_ptp
              : key == "audio_sap"        ? audio_sap
+             : key == "audio_link_align" ? audio_link_align
                                          : audio_jitter_stats) = value;
         } else if (key == "audio_group" || key == "audio_group_b") {
             std::uint32_t number = 0;
@@ -241,7 +243,7 @@ struct Settings {
                 {"audio_redundancy", audio_redundancy}, {"audio_rtcp", audio_rtcp}, {"audio_ptp", audio_ptp},
                 {"audio_ptp_domain", audio_ptp_domain}, {"audio_link_offset_ms", audio_link_offset_ms},
                 {"audio_sap", audio_sap}, {"audio_sap_session", audio_sap_session},
-                {"audio_jitter_stats", audio_jitter_stats}};
+                {"audio_jitter_stats", audio_jitter_stats}, {"audio_link_align", audio_link_align}};
     }
 };
 

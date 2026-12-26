@@ -58,6 +58,8 @@ public:
     virtual bool set_sim(const std::string&) { return false; }
     virtual std::vector<PanelControl> controls() { return {}; }  // the functions of the node; empty: none
     virtual std::string set_control(const std::string&, const std::string&) { return "unknown_control"; }
+    virtual bool check_github() { return false; }  // starts a look for a newer release; false while one is running
+    virtual std::string github_state() { return "idle"; }  // "idle", "checking" or the name of the last result
     virtual bool may_restart() = 0;
     virtual void restart() = 0;  // returns first, restarts shortly after
 };
@@ -139,6 +141,7 @@ public:
         if (session == nullptr) return error(401, "sign_in");
         // The page asks for the readings on its own: that does not keep a session alive.
         if (!post && request.path == "/api/readings") return ok(readings());
+        if (!post && request.path == "/api/update/github") return ok("{\"state\":" + json_string(host_.github_state()) + "}");
         session->seen_ms = now_ms;
 
         if (!post && request.path == "/api/status") {
@@ -157,6 +160,7 @@ public:
             return response;
         }
         if (post && request.path == "/api/sim") return change_sim(request.body);
+        if (post && request.path == "/api/update/github") return look_on_github();
         if (!post && request.path == "/api/controls") return ok(controls());
         if (post && request.path == "/api/control") return change_control(request.body);
         if (post && request.path == "/api/restart") {
@@ -251,6 +255,15 @@ private:
         if (!store_.save(fresh)) return error(500, "not_saved");
         for (Session& session : sessions_) session = Session{};
         return open_session(fresh, now_ms);
+    }
+
+    // Only with update_github on: the node asks for the latest release of its repository, checks its signature and
+    // version like any other package, and restarts when it takes it. The page asks for the result afterwards.
+    PanelResponse look_on_github() {
+        if (!host_.status().github_updates) return upload_answer(UpdateResult::kDisabled);
+        if (!host_.may_restart()) return error(409, "not_now");
+        if (!host_.check_github()) return error(409, "busy");
+        return ok("{}");
     }
 
     // Only a signed-in session gets here: the one password of the panel is that of its administrator.

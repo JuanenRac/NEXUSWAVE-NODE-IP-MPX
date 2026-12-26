@@ -191,7 +191,8 @@ inline bool apply_node_settings(const std::map<std::string, std::string>& values
                                 UdpInputConfig& second, AudioChainConfig& chain, NetworkOptions& network) {
     static constexpr const char* kSwitches[][2] = {
         {"audio_multicast", "multicast"}, {"audio_redundancy", "path_b"}, {"audio_rtcp", "rtcp"},
-        {"audio_ptp", "ptp"},             {"audio_sap", "sap"},           {"audio_jitter_stats", "jitter_stats"}};
+        {"audio_ptp", "ptp"},             {"audio_sap", "sap"},           {"audio_jitter_stats", "jitter_stats"},
+        {"audio_link_align", "link_align"}};
     static constexpr const char* kValues[][2] = {
         {"audio_group", "udp_group"},           {"audio_group_b", "udp_group_b"}, {"audio_ptp_domain", "ptp_domain"},
         {"audio_link_offset_ms", "link_offset_ms"}, {"audio_sap_session", "sap_session"}};

@@ -31,6 +31,7 @@ On the chip the file is built into the image, and the settings of the node chang
 | `audio_link_offset_ms` | a number | `link_offset_ms` |
 | `audio_sap`, `audio_sap_session` | `0`/`1`, a name | `sap`, `sap_session` |
 | `audio_jitter_stats` | `0`, `1` | `jitter_stats` |
+| `audio_link_align` | `0`, `1` | `link_align` (empty keeps what the image was built with) |
 
 A combination that is not valid is refused as a whole and the image settings stay; the log says so. The Studio and the apps use these names.
 

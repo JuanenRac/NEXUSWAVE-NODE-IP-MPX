@@ -115,6 +115,9 @@ public:
     std::string set_control(const std::string& name, const std::string& value) override {
         return app_ != nullptr ? app_->set_control(name, value) : "unknown_control";
     }
+    void use_github(PanelGithub github) { github_ = std::move(github); }
+    bool check_github() override { return github_.start && github_.start(); }
+    std::string github_state() override { return github_.state ? github_.state() : "idle"; }
     bool may_restart() override { return app_ == nullptr || app_->may_restart(); }
     void restart() override {
         xTaskCreate(
@@ -129,6 +132,7 @@ private:
     Identity identity_;
     Status status_;
     NodeApp* app_ = nullptr;
+    PanelGithub github_;
 };
 
 NvsPanelStore& panel_store() {
@@ -385,8 +389,9 @@ void add_panel_commands(ConfigStore& config) {
 }
 
 void start_panel(ConfigStore& config, const Settings& settings, const Identity& identity, const Status& status, NodeApp& app,
-                 std::mutex& config_mutex, PanelUpload upload) {
+                 std::mutex& config_mutex, PanelUpload upload, PanelGithub github) {
     panel_host().set(identity, status, app);
+    panel_host().use_github(std::move(github));
     if (!settings.panel_enabled()) return;
     static Panel panel(config, settings, config_mutex, std::move(upload));
     xTaskCreate(

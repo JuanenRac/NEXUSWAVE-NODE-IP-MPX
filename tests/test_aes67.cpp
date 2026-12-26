@@ -144,6 +144,10 @@ void test_a_duplicated_stream_and_the_settings_of_the_node() {
     CHECK(apply_sdp(stream, udp, chain, &second));
     CHECK(second.group == "239.1.1.2" && second.port == 5004);
     // Every switch can be turned off again, and a wrong value changes nothing.
+    // The alignment with the common clock: switched off and on from the node, else as the image says.
+    CHECK(apply_node_settings({{"audio_link_align", "0"}}, udp, second, chain, network) && !chain.link_align);
+    CHECK(apply_node_settings({{"audio_link_align", ""}}, udp, second, chain, network) && !chain.link_align);
+    CHECK(apply_node_settings({{"audio_link_align", "1"}}, udp, second, chain, network) && chain.link_align);
     CHECK(!apply_node_settings({{"audio_group", "8.8.8.8"}}, udp, second, chain, network));
     CHECK(!apply_node_settings({{"audio_link_offset_ms", "20"}, {"audio_ptp", "0"}}, udp, second, chain, network));
     CHECK(udp.group == "239.1.1.1" && network.ptp);

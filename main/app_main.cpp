@@ -2,6 +2,7 @@
 // Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>. GPL-3.0-or-later.
 
 #include "chain_task.hpp"
+#include "console.hpp"
 #include "contract_version.hpp"
 #include "esp_log.h"
 #include "nexuswave_platform.hpp"
@@ -15,6 +16,8 @@ extern "C" void app_main(void) {
     first.set("mqtt_uri", CONFIG_NEXUSWAVE_MQTT_URI);
     static nexuswave::NvsRdsStore rds_store;
     static nexuswave::IpMpxLinkApp node(&rds_store);  // its health report says that there is no audio output
+    // "audio" and "sim ..." on the serial port.
+    nexuswave::node_commands() = [](const std::string& line, std::string& answer) { return node.command(line, answer); };
     const nexuswave::Settings& settings = nexuswave::esp::start_node("nexuswave-node-ip-mpx", first, &node);
     if (node.restore_rds()) ESP_LOGI("nexuswave", "the kept RDS settings are in use");  // the settings store is open by now
     nexuswave::start_audio_chain(settings, node);

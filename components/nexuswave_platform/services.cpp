@@ -6,6 +6,7 @@
 
 #include "services.hpp"
 
+#include <atomic>
 #include <cstdio>
 #include <memory>
 #include <mutex>
@@ -45,9 +46,11 @@ public:
     }
 
     void start(NodeApp& app) {
+        app_ = &app;
         add_panel_commands(config_);  // before the console starts
         start_panel(config_, settings_, identity_, status_, app, config_mutex_,
-                    [this](const std::string& signature, const Reader& reader) { return from_panel(signature, reader); });
+                    [this](const std::string& signature, const Reader& reader) { return from_panel(signature, reader); },
+                    {[this]() { return look_on_github(); }, [this]() { return github_state(); }});
         xTaskCreate([](void* self) { static_cast<Services*>(self)->console(); }, "console", 12288, this, 3, nullptr);
         if (settings_.github_updates()) {
             xTaskCreate([](void* self) { static_cast<Services*>(self)->check_github(); }, "github", 12288, this, 2, nullptr);
@@ -72,6 +75,7 @@ public:
 
     std::string revert() override {
         const std::lock_guard<std::mutex> lock(mutex_);
+        judge_restart();
         const UpdateResult result = updater_.revert();
         return result == UpdateResult::kOk ? "the previous image starts after a reboot" : update_result_name(result);
     }
@@ -85,13 +89,47 @@ private:
     std::optional<UpdateResult> from_panel(const std::string& signature, const Reader& reader) {
         const std::unique_lock<std::mutex> lock(mutex_, std::try_to_lock);
         if (!lock.owns_lock()) return std::nullopt;
+        judge_restart();
         return updater_.apply(UpdateSource::kDirect, signature, reader);
     }
 
     UpdateResult from_github() {
         const std::lock_guard<std::mutex> lock(mutex_);
+        judge_restart();
         GithubFetcher fetcher;
-        return update_from_github(updater_, fetcher, settings_.github_owner);
+        const UpdateResult result = update_from_github(updater_, fetcher, settings_.github_owner);
+        last_github_ = static_cast<int>(result);
+        return result;
+    }
+
+    // No image is taken, and none goes back, while the node says that a restart would cut something.
+    void judge_restart() {
+        UpdatePolicy policy = policy_of(settings_);
+        policy.safe_to_update = app_ == nullptr || app_->may_restart();
+        updater_.set_policy(policy);
+    }
+
+    // On request of the panel, in a task of its own: the download does not hold up the page.
+    bool look_on_github() {
+        if (!settings_.github_updates() || looking_.exchange(true)) return false;
+        const auto look = [](void* self) {
+            auto* services = static_cast<Services*>(self);
+            const UpdateResult result = services->from_github();
+            services->looking_ = false;
+            if (result == UpdateResult::kOk) restart_soon();
+            vTaskDelete(nullptr);
+        };
+        if (xTaskCreate(look, "github-now", 12288, this, 2, nullptr) != pdPASS) {
+            looking_ = false;
+            return false;
+        }
+        return true;
+    }
+
+    std::string github_state() const {
+        if (looking_) return "checking";
+        const int last = last_github_;
+        return last < 0 ? "idle" : update_result_name(static_cast<UpdateResult>(last));
     }
 
     void check_github() {
@@ -133,6 +171,9 @@ private:
     const Identity identity_;
     const Status status_;
     Updater updater_;
+    NodeApp* app_ = nullptr;
+    std::atomic<bool> looking_{false};
+    std::atomic<int> last_github_{-1};
     std::mutex mutex_;  // one update or roll back at a time
     std::mutex config_mutex_;
 };
