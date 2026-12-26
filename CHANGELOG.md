@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.0.7] - Audio chain readings, alarms, simulation and aligned playout
+
 - Common base copied from NEXUSWAVE-FIRMWARE: with `update_github` on, a button of the web panel looks for a newer release on GitHub at once and says how it went, in eight languages; no update and no roll back starts while the node says that a restart would cut something. Host tests only.
 - New node setting `audio_link_align` (serial port and web panel): switches the alignment of the playout with the common clock off or on; empty keeps what the image was built with. Host tests only.
 - Web panel of the node: the readings of the audio chain (whether audio is playing, level, clock drift, packets received and lost, buffer fill, time error, both network paths and the PI and name in use). Nothing before the chain reports. Host tests only.
